@@ -41,15 +41,27 @@ const BROWSE_GENRES = [
 type AddGameModalProps = {
   open: boolean;
   activePlatforms: string[];
+  initialGame?: CatalogGame | null;
+  initialPlatform?: string | null;
   onClose: () => void;
   onAdd: (input: CreateGameInput) => Promise<void>;
 };
 
-export function AddGameModal({ open, activePlatforms, onClose, onAdd }: AddGameModalProps) {
+export function AddGameModal({
+  open,
+  activePlatforms,
+  initialGame = null,
+  initialPlatform = null,
+  onClose,
+  onAdd,
+}: AddGameModalProps) {
   if (!open) return null;
   return (
     <AddGameModalContent
+      key={initialGame ? `prefill:${initialGame.slug}:${initialPlatform ?? ""}` : "search"}
       activePlatforms={activePlatforms}
+      initialGame={initialGame}
+      initialPlatform={initialPlatform}
       onClose={onClose}
       onAdd={onAdd}
     />
@@ -58,6 +70,8 @@ export function AddGameModal({ open, activePlatforms, onClose, onAdd }: AddGameM
 
 function AddGameModalContent({
   activePlatforms,
+  initialGame = null,
+  initialPlatform = null,
   onClose,
   onAdd,
 }: Omit<AddGameModalProps, "open">) {
@@ -66,12 +80,23 @@ function AddGameModalContent({
   const [results, setResults] = useState<CatalogGame[]>(() => searchLocalCatalog("", 28));
   const [searching, setSearching] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(0);
-  const [selected, setSelected] = useState<CatalogGame | null>(null);
+  const [selected, setSelected] = useState<CatalogGame | null>(initialGame);
   const [editingGenres, setEditingGenres] = useState(false);
 
   // Form fields
-  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
-  const [platform, setPlatform] = useState<string>(activePlatforms[0] ?? "PC");
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(
+    () => initialGame?.genres ?? [],
+  );
+  const [platform, setPlatform] = useState<string>(() => {
+    if (initialPlatform && activePlatforms.includes(initialPlatform)) {
+      return initialPlatform;
+    }
+    if (initialGame?.platforms && initialGame.platforms.length > 0) {
+      const matched = initialGame.platforms.find((p) => activePlatforms.includes(p));
+      if (matched) return matched;
+    }
+    return activePlatforms[0] ?? "PC";
+  });
   const [source, setSource] = useState<GameSource>("Home / Owned");
   const [sourceNote, setSourceNote] = useState("");
   const [dueDate, setDueDate] = useState("");

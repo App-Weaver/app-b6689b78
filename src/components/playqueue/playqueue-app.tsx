@@ -28,6 +28,7 @@ import {
 } from "@/lib/offline-cache";
 import type {
   ActiveTab,
+  CatalogGame,
   CreateGameInput,
   GameEntry,
   UpdateGameInput,
@@ -87,6 +88,10 @@ export function PlayQueueApp({
     getOfflineServerSnapshot,
   );
   const [addOpen, setAddOpen] = useState(false);
+  const [prefilledCatalog, setPrefilledCatalog] = useState<{
+    game: CatalogGame;
+    platform: string;
+  } | null>(null);
   const [editingGame, setEditingGame] = useState<GameEntry | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [guestCountToSync, setGuestCountToSync] = useState(0);
@@ -151,8 +156,10 @@ export function PlayQueueApp({
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        if (addOpen) setAddOpen(false);
-        else if (editingGame) setEditingGame(null);
+        if (addOpen) {
+          setAddOpen(false);
+          setPrefilledCatalog(null);
+        } else if (editingGame) setEditingGame(null);
         return;
       }
 
@@ -561,8 +568,16 @@ export function PlayQueueApp({
               activePlatforms={activePlatforms}
               isSignedIn={Boolean(initialUser)}
               onQuickUpdate={handleUpdateGame}
+              onQuickAdd={handleAddGame}
+              onInspectCatalogGame={(game, platform) => {
+                setPrefilledCatalog({ game, platform });
+                setAddOpen(true);
+              }}
               onEditGame={setEditingGame}
-              onOpenAdd={() => setAddOpen(true)}
+              onOpenAdd={() => {
+                setPrefilledCatalog(null);
+                setAddOpen(true);
+              }}
               onLoadSamples={handleLoadSamples}
             />
           ) : activeTab === "library" ? (
@@ -652,7 +667,12 @@ export function PlayQueueApp({
       <AddGameModal
         open={addOpen}
         activePlatforms={activePlatforms}
-        onClose={() => setAddOpen(false)}
+        initialGame={prefilledCatalog?.game ?? null}
+        initialPlatform={prefilledCatalog?.platform ?? null}
+        onClose={() => {
+          setAddOpen(false);
+          setPrefilledCatalog(null);
+        }}
         onAdd={handleAddGame}
       />
 

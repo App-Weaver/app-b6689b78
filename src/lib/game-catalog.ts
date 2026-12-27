@@ -688,6 +688,288 @@ export function resolveCatalogCover(
   return byTitle ?? null;
 }
 
+const CATALOG_PLATFORM_MAP: Record<string, string[]> = {
+  "Nintendo Switch 2": ["Nintendo Switch 2"],
+  "Nintendo Switch": ["Nintendo Switch", "Nintendo Switch 2"],
+  "PlayStation 5": ["PlayStation 5"],
+  "PlayStation 4": ["PlayStation 4", "PlayStation 5"],
+  "PlayStation 3": ["PlayStation 3"],
+  "PlayStation 2": ["PlayStation 2"],
+  "PlayStation 1": ["PS1 / PSP / Vita"],
+  PSP: ["PS1 / PSP / Vita"],
+  "Xbox Series X|S": ["Xbox Series X|S"],
+  "Xbox One": ["Xbox One", "Xbox Series X|S"],
+  "Xbox 360": ["Xbox 360"],
+  Xbox: ["Xbox 360", "Xbox Series X|S"],
+  PC: ["PC", "Steam Deck", "ROG Ally / Handheld PC"],
+  "Steam Deck": ["Steam Deck", "PC", "ROG Ally / Handheld PC"],
+  "ROG Ally / Handheld PC": ["ROG Ally / Handheld PC", "PC", "Steam Deck"],
+  Mobile: ["Mobile"],
+  "Nintendo 3DS": ["Nintendo 3DS"],
+  "Nintendo DS": ["Nintendo DS", "Nintendo 3DS"],
+  "Game Boy Advance": ["Game Boy Advance"],
+  "Game Boy Color": ["Game Boy Advance"],
+  "Game Boy": ["Game Boy Advance"],
+  GameCube: ["GameCube"],
+  "Nintendo 64": ["Nintendo 64"],
+  Wii: ["Wii / Wii U"],
+  "Wii U": ["Wii / Wii U"],
+  SNES: ["SNES / NES"],
+  NES: ["SNES / NES"],
+  "Sega Genesis": ["Sega Genesis / Dreamcast"],
+  Dreamcast: ["Sega Genesis / Dreamcast"],
+};
+
+const PC_HANDHELD_PLATFORMS = ["PC", "Steam Deck", "ROG Ally / Handheld PC"];
+
+const PC_ONLY_SLUGS = new Set([
+  "half-life-2",
+  "half-life-alyx",
+  "dota-2",
+  "counter-strike-2",
+  "team-fortress-2",
+  "factorio",
+  "rimworld",
+  "dwarf-fortress",
+  "caves-of-qud",
+  "manor-lords",
+  "frostpunk-2",
+  "tactical-breach-wizards",
+  "ufo-50",
+  "satisfactory",
+  "lethal-company",
+  "enshrouded",
+  "project-zomboid",
+  "valheim",
+  "kenshi",
+  "barotrauma",
+  "ftl-faster-than-light",
+  "kerbal-space-program",
+  "oxygen-not-included",
+  "against-the-storm",
+  "europa-universalis-iv",
+  "crusader-kings-iii",
+  "hearts-of-iron-iv",
+  "total-war-warhammer-iii",
+  "age-of-empires-ii-definitive",
+  "age-of-empires-iv",
+  "mount-and-blade-ii-bannerlord",
+  "tiny-glade",
+  "fields-of-mistria",
+  "mouthwashing",
+  "black-mesa",
+  "ultrakill",
+  "cruelty-squad",
+  "fear-and-hunger",
+  "starsector",
+  "grim-dawn",
+  "pillars-of-eternity-ii",
+]);
+
+const PLAYSTATION_PC_SLUGS = new Set([
+  "god-of-war",
+  "god-of-war-ragnarok",
+  "ghost-of-tsushima",
+  "marvels-spider-man-remastered",
+  "marvels-spider-man-miles-morales",
+  "marvels-spider-man-2",
+  "horizon-zero-dawn",
+  "horizon-forbidden-west",
+  "the-last-of-us-part-i",
+  "the-last-of-us-part-ii",
+  "helldivers-2",
+  "returnal",
+  "ratchet-and-clank-rift-apart",
+  "uncharted-legacy-of-thieves",
+  "days-gone",
+  "sackboy-a-big-adventure",
+  "final-fantasy-vii-rebirth",
+  "silent-hill-2",
+]);
+
+const XBOX_PC_SLUGS = new Set([
+  "avowed",
+  "south-of-midnight",
+  "starfield",
+  "halo-master-chief-collection",
+  "halo-infinite",
+  "forza-horizon-5",
+  "gears-5",
+  "sunset-overdrive",
+  "fable-anniversary",
+  "senua-saga-hellblade-ii",
+  "quantum-break",
+  "grounded",
+  "pentiment",
+  "sea-of-thieves",
+]);
+
+const SWITCH_FRIENDLY_GENRES = new Set([
+  "Indie",
+  "Cozy",
+  "Puzzle",
+  "Platformer",
+  "Metroidvania",
+  "Roguelike",
+  "JRPG",
+  "Visual Novel",
+  "Deckbuilder",
+  "Rhythm",
+  "Tactics",
+]);
+
+/**
+ * Returns canonical PlayQueue platform names that can play the given catalog game.
+ * Native platforms appear first, followed by backward-compatible / handheld-PC equivalents.
+ */
+export function getCatalogGamePlatforms(game: CatalogGame): string[] {
+  if (game.platforms && game.platforms.length > 0) {
+    const primary: string[] = [];
+    const secondary: string[] = [];
+    const seen = new Set<string>();
+
+    for (const raw of game.platforms) {
+      const mapped = CATALOG_PLATFORM_MAP[raw] ?? [raw];
+      mapped.forEach((platformName, idx) => {
+        if (seen.has(platformName)) return;
+        seen.add(platformName);
+        if (idx === 0) primary.push(platformName);
+        else secondary.push(platformName);
+      });
+    }
+    return [...primary, ...secondary];
+  }
+
+  // Steam-sourced multiplatform entries without explicit platform metadata
+  if (PC_ONLY_SLUGS.has(game.slug)) {
+    return [...PC_HANDHELD_PLATFORMS];
+  }
+  if (PLAYSTATION_PC_SLUGS.has(game.slug)) {
+    return ["PlayStation 5", "PlayStation 4", ...PC_HANDHELD_PLATFORMS];
+  }
+  if (XBOX_PC_SLUGS.has(game.slug)) {
+    return ["Xbox Series X|S", "Xbox One", ...PC_HANDHELD_PLATFORMS];
+  }
+
+  const platforms = [
+    ...PC_HANDHELD_PLATFORMS,
+    "PlayStation 5",
+    "PlayStation 4",
+    "Xbox Series X|S",
+    "Xbox One",
+  ];
+  if (game.genres.some((g) => SWITCH_FRIENDLY_GENRES.has(g))) {
+    platforms.push("Nintendo Switch", "Nintendo Switch 2");
+  }
+  return platforms;
+}
+
+/**
+ * Returns the subset of the user's active platforms that can play the catalog game,
+ * ordered with native/exact platform matches first.
+ */
+export function getMatchingActivePlatforms(
+  game: CatalogGame,
+  activePlatforms: string[],
+): string[] {
+  if (activePlatforms.length === 0) return [];
+  const activeSet = new Set(activePlatforms);
+  const supported = getCatalogGamePlatforms(game);
+  return supported.filter((p) => activeSet.has(p));
+}
+
+export type DiscoverySuggestion = {
+  game: CatalogGame;
+  matchingPlatforms: string[];
+  recommendedPlatform: string;
+  tasteScore: number;
+};
+
+type MinimalLibraryEntry = {
+  title: string;
+  catalogSlug?: string | null;
+  status: string;
+  rating?: number | null;
+  genres: string[];
+};
+
+export function getDiscoveryCatalogPool(params: {
+  libraryGames: MinimalLibraryEntry[];
+  activePlatforms: string[];
+  filterPlatform?: string;
+  filterGenre?: string;
+}): DiscoverySuggestion[] {
+  const {
+    libraryGames,
+    activePlatforms,
+    filterPlatform = "All",
+    filterGenre = "All",
+  } = params;
+
+  const ownedSlugs = new Set<string>();
+  const ownedTitleKeys = new Set<string>();
+  const genreWeights = new Map<string, number>();
+
+  for (const entry of libraryGames) {
+    if (entry.catalogSlug) {
+      ownedSlugs.add(entry.catalogSlug.trim().toLowerCase());
+    }
+    ownedTitleKeys.add(normalizeCoverLookupKey(entry.title));
+
+    const weight =
+      entry.rating && entry.rating >= 4
+        ? 3
+        : entry.status === "Completed" || entry.status === "Currently Playing"
+          ? 1.5
+          : 0.5;
+    for (const genre of entry.genres) {
+      genreWeights.set(genre, (genreWeights.get(genre) ?? 0) + weight);
+    }
+  }
+
+  const targetPlatforms =
+    filterPlatform !== "All" ? [filterPlatform] : activePlatforms;
+
+  if (targetPlatforms.length === 0) return [];
+
+  const results: DiscoverySuggestion[] = [];
+
+  for (const game of GAME_CATALOG) {
+    // Exclude any game already tracked in the user's library (Want to Play, Playing, Completed, DNF)
+    if (ownedSlugs.has(game.slug.toLowerCase())) continue;
+    if (ownedTitleKeys.has(normalizeCoverLookupKey(game.title))) continue;
+    if (
+      game.aliases &&
+      game.aliases.some((alias) => ownedTitleKeys.has(normalizeCoverLookupKey(alias)))
+    ) {
+      continue;
+    }
+
+    if (filterGenre !== "All" && !game.genres.includes(filterGenre)) {
+      continue;
+    }
+
+    const matchingPlatforms = getMatchingActivePlatforms(game, targetPlatforms);
+    if (matchingPlatforms.length === 0) continue;
+
+    // Prefer native/explicit platform matches and taste-aligned genres
+    let tasteScore = 0;
+    for (const genre of game.genres) {
+      tasteScore += genreWeights.get(genre) ?? 0;
+    }
+    if (game.coverUrl) tasteScore += 1;
+
+    results.push({
+      game,
+      matchingPlatforms,
+      recommendedPlatform: matchingPlatforms[0],
+      tasteScore,
+    });
+  }
+
+  return results;
+}
+
 const PLATFORM_SEARCH_ALIASES: Record<string, string> = {
   "nintendo switch 2": "switch 2 ns2",
   "nintendo switch": "switch ns",
