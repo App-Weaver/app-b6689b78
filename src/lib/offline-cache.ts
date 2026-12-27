@@ -14,6 +14,10 @@ function platformsKey(scope: string): string {
   return `${STORAGE_PREFIX}:platforms:${scope}`;
 }
 
+function notInterestedKey(scope: string): string {
+  return `${STORAGE_PREFIX}:not-interested:${scope}`;
+}
+
 export function loadCachedGames(scope: string): GameEntry[] | null {
   if (typeof window === "undefined") return null;
   try {
@@ -55,6 +59,29 @@ export function saveCachedPlatforms(scope: string, platforms: string[]): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(platformsKey(scope), JSON.stringify(platforms));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadCachedNotInterested(scope: string): string[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(notInterestedKey(scope));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === "string")
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedNotInterested(scope: string, slugs: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(notInterestedKey(scope), JSON.stringify(slugs));
   } catch {
     // Ignore storage quota errors
   }

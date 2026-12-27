@@ -5,16 +5,19 @@ import {
   Check,
   CheckCircle2,
   Compass,
+  EyeOff,
   Library,
   Pencil,
   Plus,
   Puzzle,
+  RotateCcw,
   Shuffle,
   Sparkles,
   XCircle,
 } from "lucide-react";
 import { getPlatformAccent, getPlatformShortLabel } from "@/lib/platforms";
 import {
+  getCatalogGameBySlug,
   getDiscoveryCatalogPool,
   type DiscoverySuggestion,
 } from "@/lib/game-catalog";
@@ -40,9 +43,13 @@ import { GameCover } from "./game-cover";
 type HomeViewProps = {
   games: GameEntry[];
   activePlatforms: string[];
+  notInterestedSlugs: string[];
   isSignedIn: boolean;
   onQuickUpdate: (id: string, updates: UpdateGameInput, toastMsg?: string) => Promise<void>;
   onQuickAdd: (input: CreateGameInput) => Promise<void>;
+  onMarkNotInterested: (game: CatalogGame) => void;
+  onRestoreNotInterested: (slug: string, title?: string) => void;
+  onClearNotInterested: () => void;
   onInspectCatalogGame: (game: CatalogGame, recommendedPlatform: string) => void;
   onEditGame: (game: GameEntry) => void;
   onOpenAdd: () => void;
@@ -129,9 +136,13 @@ function pickDiverseDiscoveries(
 export function HomeView({
   games,
   activePlatforms,
+  notInterestedSlugs,
   isSignedIn,
   onQuickUpdate,
   onQuickAdd,
+  onMarkNotInterested,
+  onRestoreNotInterested,
+  onClearNotInterested,
   onInspectCatalogGame,
   onEditGame,
   onOpenAdd,
@@ -142,6 +153,7 @@ export function HomeView({
   const [excludedPlatforms, setExcludedPlatforms] = useState<string[]>([]);
   const [filterGenre, setFilterGenre] = useState<string>("All");
   const [addingSlug, setAddingSlug] = useState<string | null>(null);
+  const [showHiddenPanel, setShowHiddenPanel] = useState(false);
 
   // Optional AI recommendation state
   const [aiLoading, setAiLoading] = useState(false);
@@ -189,10 +201,22 @@ export function HomeView({
       getDiscoveryCatalogPool({
         libraryGames: games,
         activePlatforms: selectedSuggestionPlatforms,
+        notInterestedSlugs,
         filterPlatform: "All",
         filterGenre: "All",
       }),
-    [games, selectedSuggestionPlatforms],
+    [games, selectedSuggestionPlatforms, notInterestedSlugs],
+  );
+
+  const hiddenCatalogGames = useMemo(
+    () =>
+      notInterestedSlugs
+        .map((slug) => ({
+          slug,
+          game: getCatalogGameBySlug(slug),
+        }))
+        .filter((item): item is { slug: string; game: CatalogGame } => Boolean(item.game)),
+    [notInterestedSlugs],
   );
 
   const availableGenres = useMemo(() => {
@@ -770,7 +794,63 @@ export function HomeView({
               Reset filters
             </button>
           )}
+
+          {hiddenCatalogGames.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowHiddenPanel((prev) => !prev)}
+              aria-expanded={showHiddenPanel}
+              className={`ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
+                showHiddenPanel
+                  ? "border-violet-500/45 bg-violet-500/15 text-violet-200"
+                  : "border-white/10 bg-[#131724] text-slate-300 hover:border-white/20 hover:text-white"
+              }`}
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+              Not interested ({hiddenCatalogGames.length})
+            </button>
+          )}
         </div>
+
+        {/* Collapsible Not Interested Manager */}
+        {showHiddenPanel && hiddenCatalogGames.length > 0 && (
+          <div className="animate-fade-in mt-3 rounded-2xl border border-white/10 bg-[#131724]/90 p-3.5">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-200">
+                Hidden from suggestions ({hiddenCatalogGames.length})
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearNotInterested();
+                  setShowHiddenPanel(false);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-medium text-violet-300 transition hover:text-violet-200"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Restore all
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {hiddenCatalogGames.map(({ slug, game }) => (
+                <div
+                  key={slug}
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] py-1 pr-1.5 pl-2.5 text-xs text-slate-200"
+                >
+                  <span className="max-w-[180px] truncate">{game.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => onRestoreNotInterested(slug, game.title)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/[0.08] px-2 py-1 text-[11px] font-medium text-violet-200 transition hover:bg-violet-500/30"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Genre Quick Pills */}
         {availableGenres.length > 0 && (
@@ -875,15 +955,26 @@ export function HomeView({
                       {game.genres.slice(0, 2).join(" · ")}
                     </p>
 
-                    <button
-                      type="button"
-                      disabled={isAdding}
-                      onClick={() => void handleQuickAddDiscovery(suggestion)}
-                      className="mt-auto inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-violet-600/90 px-2.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 active:scale-[0.98] disabled:opacity-60 mt-3"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      {isAdding ? "Adding…" : "Want to Play"}
-                    </button>
+                    <div className="mt-auto flex items-center gap-1.5 pt-3">
+                      <button
+                        type="button"
+                        disabled={isAdding}
+                        onClick={() => void handleQuickAddDiscovery(suggestion)}
+                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600/90 px-2.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 active:scale-[0.98] disabled:opacity-60"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {isAdding ? "Adding…" : "Want to Play"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onMarkNotInterested(game)}
+                        title="Not interested"
+                        aria-label={`Mark ${game.title} as not interested`}
+                        className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-200 active:scale-[0.95]"
+                      >
+                        <EyeOff className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </article>
               );

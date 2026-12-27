@@ -21,9 +21,11 @@ import {
   createSampleLibrary,
   getDefaultPlatforms,
   loadCachedGames,
+  loadCachedNotInterested,
   loadCachedPlatforms,
   precacheCoverImages,
   saveCachedGames,
+  saveCachedNotInterested,
   saveCachedPlatforms,
 } from "@/lib/offline-cache";
 import type {
@@ -50,6 +52,7 @@ type PlayQueueAppProps = {
   initialUser: InitialSessionUser;
   initialGames?: GameEntry[];
   initialPlatforms?: string[];
+  initialNotInterestedSlugs?: string[];
 };
 
 function subscribeNetwork(callback: () => void) {
@@ -73,6 +76,7 @@ export function PlayQueueApp({
   initialUser,
   initialGames,
   initialPlatforms,
+  initialNotInterestedSlugs,
 }: PlayQueueAppProps) {
   const scope = initialUser ? `user:${initialUser.id}` : "guest";
 
@@ -80,6 +84,9 @@ export function PlayQueueApp({
   const [games, setGames] = useState<GameEntry[]>(() => initialGames ?? []);
   const [activePlatforms, setActivePlatforms] = useState<string[]>(
     () => initialPlatforms ?? getDefaultPlatforms(),
+  );
+  const [notInterestedSlugs, setNotInterestedSlugs] = useState<string[]>(
+    () => initialNotInterestedSlugs ?? [],
   );
   const [hydrated, setHydrated] = useState(Boolean(initialUser && initialGames));
   const isOffline = useSyncExternalStore(
@@ -93,17 +100,20 @@ export function PlayQueueApp({
     platform: string;
   } | null>(null);
   const [editingGame, setEditingGame] = useState<GameEntry | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    undoAction?: () => void;
+  } | null>(null);
   const [guestCountToSync, setGuestCountToSync] = useState(0);
   const [syncingGuest, setSyncingGuest] = useState(false);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
+  const showToast = useCallback((message: string, undoAction?: () => void) => {
+    setToast({ message, undoAction });
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 3200);
+    const t = window.setTimeout(() => setToast(null), toast.undoAction ? 4500 : 3200);
     return () => window.clearTimeout(t);
   }, [toast]);
 
@@ -115,8 +125,10 @@ export function PlayQueueApp({
       if (!initialUser) {
         const cachedGames = loadCachedGames("guest");
         const cachedPlatforms = loadCachedPlatforms("guest");
+        const cachedNotInterested = loadCachedNotInterested("guest");
         if (cachedGames) setGames(cachedGames);
         if (cachedPlatforms && cachedPlatforms.length > 0) setActivePlatforms(cachedPlatforms);
+        if (cachedNotInterested) setNotInterestedSlugs(cachedNotInterested);
         setHydrated(true);
         return;
       }
@@ -135,6 +147,13 @@ export function PlayQueueApp({
         if (cachedP && cachedP.length > 0) setActivePlatforms(cachedP);
       }
 
+      if (initialNotInterestedSlugs) {
+        saveCachedNotInterested(scope, initialNotInterestedSlugs);
+      } else {
+        const cachedNI = loadCachedNotInterested(scope);
+        if (cachedNI) setNotInterestedSlugs(cachedNI);
+      }
+
       const guestGames = loadCachedGames("guest");
       if (guestGames && guestGames.length > 0) {
         setGuestCountToSync(guestGames.length);
@@ -144,7 +163,59 @@ export function PlayQueueApp({
     return () => {
       active = false;
     };
-  }, [initialUser, initialGames, initialPlatforms, scope]);
+  }, [initialUser, initialGames, initialPlatforms, initialNotInterestedSlugs, scope]);
+
+  const persistNotInterested = useCallback(
+    (next: string[]) => {
+      saveCachedNotInterested(scope, next);
+      if (initialUser && !isOffline) {
+        void fetch("/api/not-interested", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notInterestedSlugs: next }),
+        });
+      }
+    },
+    [initialUser, isOffline, scope],
+  );
+
+  const handleRestoreNotInterested = useCallback(
+    (slug: string, title?: string) => {
+      const normalized = slug.trim().toLowerCase();
+      setNotInterestedSlugs((prev) => {
+        if (!prev.includes(normalized)) return prev;
+        const next = prev.filter((s) => s !== normalized);
+        persistNotInterested(next);
+        return next;
+      });
+      if (title) {
+        showToast(`Restored "${title}" to suggestions`);
+      }
+    },
+    [persistNotInterested, showToast],
+  );
+
+  const handleMarkNotInterested = useCallback(
+    (game: CatalogGame) => {
+      const normalized = game.slug.trim().toLowerCase();
+      setNotInterestedSlugs((prev) => {
+        if (prev.includes(normalized)) return prev;
+        const next = [normalized, ...prev];
+        persistNotInterested(next);
+        return next;
+      });
+      showToast(`Hidden "${game.title}" from suggestions`, () => {
+        handleRestoreNotInterested(normalized, game.title);
+      });
+    },
+    [handleRestoreNotInterested, persistNotInterested, showToast],
+  );
+
+  const handleClearNotInterested = useCallback(() => {
+    setNotInterestedSlugs([]);
+    persistNotInterested([]);
+    showToast("Restored all hidden games to suggestions");
+  }, [persistNotInterested, showToast]);
 
   // Cache cover art in Cache Storage so box art renders even on spotty connections
   useEffect(() => {
@@ -180,6 +251,16 @@ export function PlayQueueApp({
 
   const handleAddGame = useCallback(
     async (input: CreateGameInput) => {
+      if (input.catalogSlug) {
+        const normalizedSlug = input.catalogSlug.trim().toLowerCase();
+        setNotInterestedSlugs((prev) => {
+          if (!prev.includes(normalizedSlug)) return prev;
+          const next = prev.filter((s) => s !== normalizedSlug);
+          persistNotInterested(next);
+          return next;
+        });
+      }
+
       if (initialUser && !isOffline) {
         const res = await fetch("/api/games", {
           method: "POST",
@@ -230,7 +311,7 @@ export function PlayQueueApp({
       });
       showToast(`Added "${localEntry.title}"`);
     },
-    [initialUser, isOffline, scope, showToast],
+    [initialUser, isOffline, persistNotInterested, scope, showToast],
   );
 
   const handleUpdateGame = useCallback(
@@ -566,9 +647,13 @@ export function PlayQueueApp({
             <HomeView
               games={games}
               activePlatforms={activePlatforms}
+              notInterestedSlugs={notInterestedSlugs}
               isSignedIn={Boolean(initialUser)}
               onQuickUpdate={handleUpdateGame}
               onQuickAdd={handleAddGame}
+              onMarkNotInterested={handleMarkNotInterested}
+              onRestoreNotInterested={handleRestoreNotInterested}
+              onClearNotInterested={handleClearNotInterested}
               onInspectCatalogGame={(game, platform) => {
                 setPrefilledCatalog({ game, platform });
                 setAddOpen(true);
@@ -689,9 +774,22 @@ export function PlayQueueApp({
       {toast && (
         <div
           role="status"
-          className="animate-notice-in fixed right-4 bottom-24 z-50 rounded-xl border border-violet-500/35 bg-[#171C2E] px-4 py-2.5 text-xs font-medium text-white shadow-2xl md:bottom-6"
+          className="animate-notice-in fixed right-4 bottom-24 z-50 flex items-center gap-3 rounded-xl border border-violet-500/35 bg-[#171C2E] px-4 py-2.5 text-xs font-medium text-white shadow-2xl md:bottom-6"
         >
-          {toast}
+          <span>{toast.message}</span>
+          {toast.undoAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.undoAction;
+                setToast(null);
+                fn?.();
+              }}
+              className="rounded-lg bg-violet-500/20 px-2.5 py-1 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/35"
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
     </div>

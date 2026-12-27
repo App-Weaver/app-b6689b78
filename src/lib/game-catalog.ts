@@ -893,21 +893,35 @@ type MinimalLibraryEntry = {
   genres: string[];
 };
 
+const GAME_BY_SLUG = new Map<string, CatalogGame>();
+for (const game of GAME_CATALOG) {
+  GAME_BY_SLUG.set(game.slug.toLowerCase(), game);
+}
+
+export function getCatalogGameBySlug(slug: string): CatalogGame | undefined {
+  return GAME_BY_SLUG.get(slug.trim().toLowerCase());
+}
+
 export function getDiscoveryCatalogPool(params: {
   libraryGames: MinimalLibraryEntry[];
   activePlatforms: string[];
+  notInterestedSlugs?: string[];
   filterPlatform?: string;
   filterGenre?: string;
 }): DiscoverySuggestion[] {
   const {
     libraryGames,
     activePlatforms,
+    notInterestedSlugs = [],
     filterPlatform = "All",
     filterGenre = "All",
   } = params;
 
   const ownedSlugs = new Set<string>();
   const ownedTitleKeys = new Set<string>();
+  const dismissedSlugs = new Set<string>(
+    notInterestedSlugs.map((slug) => slug.trim().toLowerCase()),
+  );
   const genreWeights = new Map<string, number>();
 
   for (const entry of libraryGames) {
@@ -935,8 +949,10 @@ export function getDiscoveryCatalogPool(params: {
   const results: DiscoverySuggestion[] = [];
 
   for (const game of GAME_CATALOG) {
-    // Exclude any game already tracked in the user's library (Want to Play, Playing, Completed, DNF)
-    if (ownedSlugs.has(game.slug.toLowerCase())) continue;
+    const slugLower = game.slug.toLowerCase();
+    // Exclude any game marked Not Interested or already tracked in the user's library
+    if (dismissedSlugs.has(slugLower)) continue;
+    if (ownedSlugs.has(slugLower)) continue;
     if (ownedTitleKeys.has(normalizeCoverLookupKey(game.title))) continue;
     if (
       game.aliases &&

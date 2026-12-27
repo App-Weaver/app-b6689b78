@@ -49,8 +49,14 @@ export async function ensureSchema(): Promise<boolean> {
         CREATE TABLE IF NOT EXISTS user_platforms (
           user_id TEXT PRIMARY KEY,
           active_platforms JSONB NOT NULL DEFAULT '[]'::jsonb,
+          not_interested_slugs JSONB NOT NULL DEFAULT '[]'::jsonb,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+      `;
+
+      await sql`
+        ALTER TABLE user_platforms
+        ADD COLUMN IF NOT EXISTS not_interested_slugs JSONB NOT NULL DEFAULT '[]'::jsonb
       `;
     })().catch((err) => {
       schemaPromise = null;

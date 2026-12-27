@@ -16,6 +16,7 @@ export default async function HomePage() {
 
   let initialGames: GameEntry[] | undefined;
   let initialPlatforms: string[] | undefined;
+  let initialNotInterestedSlugs: string[] | undefined;
 
   const sql = getSql();
   if (sql) {
@@ -32,7 +33,7 @@ export default async function HomePage() {
           ORDER BY date_added DESC
         `,
         sql`
-          SELECT active_platforms
+          SELECT active_platforms, not_interested_slugs
           FROM user_platforms
           WHERE user_id = ANY(${userIds})
           ORDER BY updated_at DESC
@@ -51,6 +52,15 @@ export default async function HomePage() {
       } else {
         initialPlatforms = DEFAULT_ACTIVE_PLATFORMS;
       }
+
+      const storedNotInterested = platformRows[0]?.not_interested_slugs;
+      if (Array.isArray(storedNotInterested)) {
+        initialNotInterestedSlugs = storedNotInterested.filter(
+          (s): s is string => typeof s === "string" && s.trim().length > 0,
+        );
+      } else {
+        initialNotInterestedSlugs = [];
+      }
     } catch {
       // Fall back to client cache if DB is temporarily unreachable
     }
@@ -65,6 +75,7 @@ export default async function HomePage() {
       }}
       initialGames={initialGames}
       initialPlatforms={initialPlatforms}
+      initialNotInterestedSlugs={initialNotInterestedSlugs}
     />
   );
 }
