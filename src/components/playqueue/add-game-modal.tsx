@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, CalendarClock, Plus, Search, Sparkles, X } from "lucide-react";
-import { ALL_GENRE_TAGS, searchLocalCatalog } from "@/lib/game-catalog";
+import { ArrowLeft, CalendarClock, Plus, Search, Sparkles, Tag, X } from "lucide-react";
+import { ALL_GENRE_TAGS, CATALOG_COUNT, searchLocalCatalog } from "@/lib/game-catalog";
 import {
   GAME_SOURCES,
   GAME_STATUSES,
@@ -14,6 +14,27 @@ import {
 } from "@/lib/types";
 import { StarRatingInput } from "./badges";
 import { GameCover } from "./game-cover";
+
+const BROWSE_GENRES = [
+  "All",
+  "RPG",
+  "JRPG",
+  "Action",
+  "Adventure",
+  "Indie",
+  "Cozy",
+  "Roguelike",
+  "Metroidvania",
+  "Platformer",
+  "Strategy",
+  "Puzzle",
+  "Horror",
+  "Shooter",
+  "Open World",
+  "Co-op",
+  "Racing",
+  "Fighting",
+] as const;
 
 type AddGameModalProps = {
   open: boolean;
@@ -39,14 +60,15 @@ function AddGameModalContent({
   onAdd,
 }: Omit<AddGameModalProps, "open">) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<CatalogGame[]>(() => searchLocalCatalog("", 16));
+  const [browseGenre, setBrowseGenre] = useState<string>("All");
+  const [results, setResults] = useState<CatalogGame[]>(() => searchLocalCatalog("", 28));
   const [searching, setSearching] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(0);
   const [selected, setSelected] = useState<CatalogGame | null>(null);
-  const [isCustom, setIsCustom] = useState(false);
+  const [editingGenres, setEditingGenres] = useState(false);
 
   // Form fields
-  const [customGenres, setCustomGenres] = useState<string[]>([]);
+  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
   const [platform, setPlatform] = useState<string>(activePlatforms[0] ?? "PC");
   const [source, setSource] = useState<GameSource>("Home / Owned");
   const [sourceNote, setSourceNote] = useState("");
@@ -68,7 +90,7 @@ function AddGameModalContent({
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Debounced catalog search (320ms)
+  // Debounced catalog search (320ms) with live Steam/RAWG merge + offline fallback
   useEffect(() => {
     if (selected) return;
     const trimmed = query.trim();
@@ -77,7 +99,11 @@ function AddGameModalContent({
     const timer = window.setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`/api/catalog/search?q=${encodeURIComponent(trimmed)}`, {
+        const params = new URLSearchParams();
+        params.set("q", trimmed);
+        if (browseGenre !== "All") params.set("genre", browseGenre);
+
+        const res = await fetch(`/api/catalog/search?${params.toString()}`, {
           signal: controller.signal,
         });
         if (res.ok) {
@@ -93,7 +119,7 @@ function AddGameModalContent({
         // Fallback to bundled offline catalog
       }
       if (!controller.signal.aborted) {
-        setResults(searchLocalCatalog(trimmed, 18));
+        setResults(searchLocalCatalog(trimmed, 28, browseGenre));
         setHighlightIndex(0);
         setSearching(false);
       }
@@ -103,12 +129,12 @@ function AddGameModalContent({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, selected]);
+  }, [query, browseGenre, selected]);
 
   function chooseCatalogGame(game: CatalogGame) {
     setSelected(game);
-    setIsCustom(false);
-    setCustomGenres(game.genres);
+    setSelectedGenres(game.genres);
+    setEditingGenres(game.slug.startsWith("steam-"));
     setError(null);
   }
 
@@ -122,8 +148,8 @@ function AddGameModalContent({
       coverUrl: null,
       genres: [],
     });
-    setIsCustom(true);
-    setCustomGenres([]);
+    setSelectedGenres([]);
+    setEditingGenres(true);
     setError(null);
   }
 
@@ -151,8 +177,8 @@ function AddGameModalContent({
     }
   }
 
-  function toggleCustomGenre(genre: string) {
-    setCustomGenres((prev) =>
+  function toggleGenre(genre: string) {
+    setSelectedGenres((prev) =>
       prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre].slice(0, 5),
     );
   }
@@ -170,7 +196,7 @@ function AddGameModalContent({
         title: selected.title,
         catalogSlug: selected.slug,
         coverUrl: selected.coverUrl,
-        genres: isCustom ? customGenres : selected.genres,
+        genres: selectedGenres,
         platform,
         source,
         sourceNote: sourceNote.trim() || null,
@@ -212,13 +238,20 @@ function AddGameModalContent({
               </button>
             )}
             <div>
-              <h2 className="text-base font-semibold text-white">
-                {selected ? "Add to Library" : "Search Game Catalog"}
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-semibold text-white">
+                  {selected ? "Add to Library" : "Search Game Catalog"}
+                </h2>
+                {!selected && (
+                  <span className="hidden rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold text-violet-300 ring-1 ring-violet-500/30 sm:inline-flex">
+                    {CATALOG_COUNT}+ curated + live search
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-400">
                 {selected
                   ? "Choose your platform, source, and status"
-                  : "Arrow keys + Enter to pick fast, or add any custom title"}
+                  : "Search by title, genre, or year — arrow keys + Enter to pick fast"}
               </p>
             </div>
           </div>
@@ -235,7 +268,7 @@ function AddGameModalContent({
         {/* Step 1: Search Catalog */}
         {!selected ? (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="border-b border-white/8 p-4 sm:px-6">
+            <div className="border-b border-white/8 p-4 pb-3 sm:px-6">
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-400" />
                 <input
@@ -244,7 +277,7 @@ function AddGameModalContent({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
-                  placeholder="Search games or genres (e.g. Zelda, Hades, Roguelike)…"
+                  placeholder="Search any game, series, genre, or year (e.g. Zelda, Persona, 2025)…"
                   className="min-h-[48px] w-full rounded-xl border border-white/12 bg-[#1A2034] py-3 pr-10 pl-11 text-sm text-white placeholder:text-slate-400 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/25 focus:outline-none"
                 />
                 {query && (
@@ -258,8 +291,30 @@ function AddGameModalContent({
                   </button>
                 )}
               </div>
+
+              {/* Quick Genre Browse Pills */}
+              <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+                {BROWSE_GENRES.map((genre) => {
+                  const active = browseGenre === genre;
+                  return (
+                    <button
+                      key={genre}
+                      type="button"
+                      onClick={() => setBrowseGenre(genre)}
+                      className={`min-h-[32px] shrink-0 rounded-full px-3 py-1 text-xs font-medium transition active:scale-95 ${
+                        active
+                          ? "bg-violet-600 text-white shadow-xs shadow-violet-600/30"
+                          : "bg-white/[0.06] text-slate-300 hover:bg-white/12 hover:text-white"
+                      }`}
+                    >
+                      {genre}
+                    </button>
+                  );
+                })}
+              </div>
+
               {searching && (
-                <p className="mt-2 text-xs text-violet-300">Searching catalog…</p>
+                <p className="mt-2 text-xs text-violet-300">Searching curated &amp; live catalog…</p>
               )}
             </div>
 
@@ -268,6 +323,7 @@ function AddGameModalContent({
                 <ul className="space-y-1.5">
                   {results.map((game, idx) => {
                     const isHighlighted = idx === highlightIndex;
+                    const isLiveSteam = game.slug.startsWith("steam-");
                     return (
                       <li key={game.slug}>
                         <button
@@ -298,6 +354,11 @@ function AddGameModalContent({
                                   {game.year}
                                 </span>
                               )}
+                              {isLiveSteam && (
+                                <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                                  Steam
+                                </span>
+                              )}
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {game.genres.slice(0, 4).map((genre) => (
@@ -321,7 +382,8 @@ function AddGameModalContent({
               ) : (
                 <div className="py-10 text-center">
                   <p className="text-sm text-slate-400">
-                    No exact catalog match for &ldquo;{query.trim()}&rdquo;.
+                    No catalog match for &ldquo;{query.trim()}&rdquo;
+                    {browseGenre !== "All" ? ` in ${browseGenre}` : ""}.
                   </p>
                 </div>
               )}
@@ -345,7 +407,7 @@ function AddGameModalContent({
               <GameCover
                 title={selected.title}
                 coverUrl={selected.coverUrl}
-                genres={isCustom ? customGenres : selected.genres}
+                genres={selectedGenres}
                 accent={selected.accent}
                 compact
                 className="h-24 w-16 shrink-0 rounded-xl shadow-lg"
@@ -355,8 +417,8 @@ function AddGameModalContent({
                 {selected.year > 0 && (
                   <p className="text-xs text-slate-400">Released {selected.year}</p>
                 )}
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {(isCustom ? customGenres : selected.genres).map((genre) => (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {selectedGenres.map((genre) => (
                     <span
                       key={genre}
                       className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[11px] font-medium text-violet-200 ring-1 ring-violet-500/30"
@@ -364,23 +426,31 @@ function AddGameModalContent({
                       {genre}
                     </span>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setEditingGenres((prev) => !prev)}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-400 transition hover:bg-white/10 hover:text-white"
+                  >
+                    <Tag className="h-3 w-3" />
+                    {editingGenres ? "Done" : "Edit tags"}
+                  </button>
                 </div>
               </div>
             </div>
 
-            {isCustom && (
-              <div className="mt-5">
+            {editingGenres && (
+              <div className="animate-fade-in mt-4 rounded-xl border border-white/8 bg-white/[0.02] p-3.5">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Genre Tags (optional, up to 5)
+                  Genre Tags (up to 5)
                 </label>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {ALL_GENRE_TAGS.map((genre) => {
-                    const active = customGenres.includes(genre);
+                    const active = selectedGenres.includes(genre);
                     return (
                       <button
                         key={genre}
                         type="button"
-                        onClick={() => toggleCustomGenre(genre)}
+                        onClick={() => toggleGenre(genre)}
                         className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-medium transition ${
                           active
                             ? "bg-violet-600 text-white"

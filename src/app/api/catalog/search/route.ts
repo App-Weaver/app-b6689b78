@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { searchLocalCatalog } from "@/lib/game-catalog";
+import { CATALOG_COUNT, searchLocalCatalog } from "@/lib/game-catalog";
 import type { CatalogGame } from "@/lib/types";
 
 type RawgResult = {
@@ -10,6 +10,12 @@ type RawgResult = {
   genres?: Array<{ name?: string }>;
 };
 
+type SteamStoreItem = {
+  type?: string;
+  id?: number;
+  name?: string;
+};
+
 async function searchRawgCatalog(query: string): Promise<CatalogGame[]> {
   const apiKey = process.env.RAWG_API_KEY?.trim();
   if (!apiKey || query.trim().length < 2) return [];
@@ -18,12 +24,16 @@ async function searchRawgCatalog(query: string): Promise<CatalogGame[]> {
     const url = new URL("https://api.rawg.io/api/games");
     url.searchParams.set("key", apiKey);
     url.searchParams.set("search", query.trim());
-    url.searchParams.set("page_size", "8");
+    url.searchParams.set("page_size", "10");
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
     const res = await fetch(url.toString(), {
       headers: { Accept: "application/json" },
+      signal: controller.signal,
       next: { revalidate: 3600 },
-    });
+    }).finally(() => clearTimeout(timer));
+
     if (!res.ok) return [];
 
     const data = (await res.json()) as { results?: RawgResult[] };
@@ -42,7 +52,7 @@ async function searchRawgCatalog(query: string): Promise<CatalogGame[]> {
               .slice(0, 4)
           : [];
         return {
-          slug: item.slug,
+          slug: `rawg-${item.slug}`,
           title: item.name,
           year: yearMatch ? Number(yearMatch[1]) : 0,
           coverUrl:
@@ -57,22 +67,85 @@ async function searchRawgCatalog(query: string): Promise<CatalogGame[]> {
   }
 }
 
+async function searchSteamCatalog(query: string): Promise<CatalogGame[]> {
+  if (query.trim().length < 2) return [];
+
+  try {
+    const url = new URL("https://store.steampowered.com/api/storesearch/");
+    url.searchParams.set("term", query.trim());
+    url.searchParams.set("l", "english");
+    url.searchParams.set("cc", "US");
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(url.toString(), {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+      next: { revalidate: 3600 },
+    }).finally(() => clearTimeout(timer));
+
+    if (!res.ok) return [];
+
+    const data = (await res.json()) as { items?: SteamStoreItem[] };
+    if (!Array.isArray(data.items)) return [];
+
+    return data.items
+      .filter(
+        (item): item is { type: "app"; id: number; name: string } =>
+          item.type === "app" && typeof item.id === "number" && typeof item.name === "string" && item.name.trim().length > 0,
+      )
+      .slice(0, 12)
+      .map((item) => ({
+        slug: `steam-${item.id}`,
+        title: item.name.trim(),
+        year: 0,
+        coverUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${item.id}/library_600x900.jpg`,
+        genres: ["Action", "Adventure"],
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function normalizeTitleKey(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get("q") ?? "";
-  const localMatches = searchLocalCatalog(q, 18);
+  const genre = request.nextUrl.searchParams.get("genre") ?? "All";
+  const localMatches = searchLocalCatalog(q, 30, genre);
 
-  if (q.trim().length >= 2 && process.env.RAWG_API_KEY?.trim()) {
-    const rawgMatches = await searchRawgCatalog(q);
-    const seen = new Set(localMatches.map((g) => g.title.toLowerCase()));
+  const shouldLiveSearch = q.trim().length >= 2 && (!genre || genre === "All");
+
+  if (shouldLiveSearch) {
+    const [rawgMatches, steamMatches] = await Promise.all([
+      process.env.RAWG_API_KEY?.trim() ? searchRawgCatalog(q) : Promise.resolve([]),
+      searchSteamCatalog(q),
+    ]);
+
+    const seen = new Set(localMatches.map((g) => normalizeTitleKey(g.title)));
     const merged = [...localMatches];
-    for (const item of rawgMatches) {
-      if (!seen.has(item.title.toLowerCase())) {
-        seen.add(item.title.toLowerCase());
+
+    for (const item of [...rawgMatches, ...steamMatches]) {
+      const key = normalizeTitleKey(item.title);
+      if (!seen.has(key)) {
+        seen.add(key);
         merged.push(item);
       }
+      if (merged.length >= 30) break;
     }
-    return NextResponse.json({ results: merged.slice(0, 20), source: "hybrid" });
+
+    return NextResponse.json({
+      results: merged,
+      totalCurated: CATALOG_COUNT,
+      source: merged.length > localMatches.length ? "hybrid" : "catalog",
+    });
   }
 
-  return NextResponse.json({ results: localMatches, source: "catalog" });
+  return NextResponse.json({
+    results: localMatches,
+    totalCurated: CATALOG_COUNT,
+    source: "catalog",
+  });
 }
