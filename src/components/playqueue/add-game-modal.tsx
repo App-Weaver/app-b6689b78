@@ -139,6 +139,10 @@ function AddGameModalContent({
     setSelectedGenres(game.genres);
     setDlcs([]);
     setEditingGenres(game.slug.startsWith("steam-"));
+    if (game.platforms && game.platforms.length > 0) {
+      const matched = game.platforms.find((p) => activePlatforms.includes(p));
+      if (matched) setPlatform(matched);
+    }
     setError(null);
   }
 
@@ -283,7 +287,7 @@ function AddGameModalContent({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
-                  placeholder="Search any game, series, genre, or year (e.g. Zelda, Persona, 2025)…"
+                  placeholder="Search by title, console, genre, or year (e.g. Pokopia, GTA VI, Switch 2)…"
                   className="min-h-[48px] w-full rounded-xl border border-white/12 bg-[#1A2034] py-3 pr-10 pl-11 text-sm text-white placeholder:text-slate-400 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/25 focus:outline-none"
                 />
                 {query && (
@@ -367,7 +371,15 @@ function AddGameModalContent({
                               )}
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1">
-                              {game.genres.slice(0, 4).map((genre) => (
+                              {game.platforms?.slice(0, 2).map((plat) => (
+                                <span
+                                  key={plat}
+                                  className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[10px] font-medium text-violet-200 ring-1 ring-violet-500/25"
+                                >
+                                  {plat}
+                                </span>
+                              ))}
+                              {game.genres.slice(0, 3).map((genre) => (
                                 <span
                                   key={genre}
                                   className="rounded-md bg-white/[0.07] px-2 py-0.5 text-[11px] text-slate-300"

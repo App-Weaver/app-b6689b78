@@ -74,6 +74,8 @@ export type CatalogGame = {
   coverUrl: string | null;
   genres: string[];
   accent?: string;
+  platforms?: string[];
+  aliases?: string[];
 };
 
 export type DueDateInfo = {

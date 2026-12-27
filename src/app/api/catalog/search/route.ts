@@ -108,7 +108,11 @@ async function searchSteamCatalog(query: string): Promise<CatalogGame[]> {
 }
 
 function normalizeTitleKey(title: string): string {
-  return title.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return title
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
 }
 
 export async function GET(request: NextRequest) {
