@@ -160,7 +160,24 @@ export const DLC_CATALOG: CatalogDlc[] = [
 export const DLC_CATALOG_COUNT = DLC_CATALOG.length;
 
 function normalizeKey(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+const EDITION_SUFFIX_PATTERN =
+  /^(?:remastered|remake|definitiveedition|completeedition|gameoftheyearedition|gotyedition|goty|directorscut|deluxeedition|deluxe|specialedition|anniversaryedition|enhancededition|royal|golden|hd|switch2edition|nintendoswitch2edition)$/;
+
+function matchesBaseGameTitle(normGameTitle: string, normBaseTitle: string): boolean {
+  if (!normGameTitle || !normBaseTitle) return false;
+  if (normGameTitle === normBaseTitle) return true;
+  if (normGameTitle.startsWith(normBaseTitle)) {
+    const remainder = normGameTitle.slice(normBaseTitle.length);
+    return EDITION_SUFFIX_PATTERN.test(remainder);
+  }
+  return false;
 }
 
 export function getDlcsForGame(
@@ -172,40 +189,25 @@ export function getDlcsForGame(
 
   return DLC_CATALOG.filter((dlc) => {
     if (normSlug && dlc.baseGameSlug === normSlug) return true;
-    const baseKey = normalizeKey(dlc.baseGameTitle);
-    if (!normTitle || !baseKey) return false;
-    return normTitle === baseKey || normTitle.includes(baseKey) || baseKey.includes(normTitle);
+    return matchesBaseGameTitle(normTitle, normalizeKey(dlc.baseGameTitle));
   });
 }
 
-export function searchDlcCatalog(
+export function searchDlcsForGame(
   query: string,
-  catalogSlug?: string | null,
-  gameTitle?: string,
-  limit = 24,
-): { matchingGame: CatalogDlc[]; otherResults: CatalogDlc[] } {
-  const matchingGame = gameTitle ? getDlcsForGame(catalogSlug, gameTitle) : [];
-  const matchingSlugs = new Set(matchingGame.map((d) => d.slug));
+  catalogSlug: string | null | undefined,
+  gameTitle: string,
+): CatalogDlc[] {
+  const gameDlcs = getDlcsForGame(catalogSlug, gameTitle);
   const trimmed = query.trim().toLowerCase();
-
-  if (!trimmed) {
-    return {
-      matchingGame,
-      otherResults: DLC_CATALOG.filter((d) => !matchingSlugs.has(d.slug)).slice(0, limit),
-    };
-  }
+  if (!trimmed) return gameDlcs;
 
   const tokens = trimmed.split(/\s+/).filter(Boolean);
-  const matches = (dlc: CatalogDlc) => {
-    const hay = `${dlc.title} ${dlc.baseGameTitle} ${dlc.type} ${dlc.year}`.toLowerCase();
+  return gameDlcs.filter((dlc) => {
+    const hay = `${dlc.title} ${dlc.type} ${dlc.year}`
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
     return tokens.every((t) => hay.includes(t));
-  };
-
-  return {
-    matchingGame: matchingGame.filter(matches),
-    otherResults: DLC_CATALOG.filter((d) => !matchingSlugs.has(d.slug) && matches(d)).slice(
-      0,
-      limit,
-    ),
-  };
+  });
 }

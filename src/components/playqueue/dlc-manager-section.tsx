@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { Check, PackagePlus, Plus, Puzzle, Search, Trash2, X } from "lucide-react";
 import {
-  DLC_CATALOG_COUNT,
-  searchDlcCatalog,
+  getDlcsForGame,
+  searchDlcsForGame,
   type CatalogDlc,
 } from "@/lib/dlc-catalog";
 import {
@@ -46,8 +46,13 @@ export function DlcManagerSection({
   const [pickerOpen, setPickerOpen] = useState(defaultOpenPicker);
   const [query, setQuery] = useState("");
 
-  const { matchingGame, otherResults } = useMemo(
-    () => searchDlcCatalog(query, catalogSlug, gameTitle, 18),
+  const allGameDlcs = useMemo(
+    () => getDlcsForGame(catalogSlug, gameTitle),
+    [catalogSlug, gameTitle],
+  );
+
+  const matchingGame = useMemo(
+    () => searchDlcsForGame(query, catalogSlug, gameTitle),
     [query, catalogSlug, gameTitle],
   );
 
@@ -148,12 +153,12 @@ export function DlcManagerSection({
           {pickerOpen ? (
             <>
               <X className="h-3.5 w-3.5" />
-              Close DLC Library
+              Close DLC Picker
             </>
           ) : (
             <>
               <PackagePlus className="h-3.5 w-3.5" />
-              Add from DLC Library
+              Add DLC
             </>
           )}
         </button>
@@ -164,9 +169,9 @@ export function DlcManagerSection({
       </p>
 
       {/* Quick one-tap matching DLC chips even when picker is collapsed */}
-      {!pickerOpen && matchingGame.length > 0 && (
+      {!pickerOpen && allGameDlcs.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {matchingGame.map((item) => {
+          {allGameDlcs.map((item) => {
             const added = attachedSlugs.has(item.slug) || attachedTitles.has(item.title.toLowerCase());
             return (
               <button
@@ -246,7 +251,7 @@ export function DlcManagerSection({
         </ul>
       )}
 
-      {/* Expandable Curated DLC Library Picker */}
+      {/* Game-Specific DLC Picker */}
       {pickerOpen && (
         <div className="animate-fade-in mt-3 rounded-xl border border-fuchsia-500/25 bg-[#0F1320] p-3">
           <div className="relative">
@@ -260,14 +265,16 @@ export function DlcManagerSection({
                   e.preventDefault();
                   if (matchingGame.length === 1 && !attachedSlugs.has(matchingGame[0].slug)) {
                     addCatalogDlc(matchingGame[0]);
-                  } else if (otherResults.length === 1 && !attachedSlugs.has(otherResults[0].slug)) {
-                    addCatalogDlc(otherResults[0]);
                   } else if (query.trim()) {
                     addCustomDlc();
                   }
                 }
               }}
-              placeholder={`Search ${DLC_CATALOG_COUNT}+ curated DLCs or type a custom add-on…`}
+              placeholder={
+                allGameDlcs.length > 0
+                  ? `Filter DLC for ${gameTitle} or add a custom add-on…`
+                  : `Type a DLC name for ${gameTitle}…`
+              }
               className="min-h-[40px] w-full rounded-lg border border-white/10 bg-[#171D30] py-2 pr-8 pl-9 text-xs text-white placeholder:text-slate-500 focus:border-fuchsia-500 focus:outline-none"
             />
             {query && (
@@ -283,7 +290,7 @@ export function DlcManagerSection({
           </div>
 
           <div className="mt-2.5 max-h-52 space-y-3 overflow-y-auto pr-1">
-            {matchingGame.length > 0 && (
+            {matchingGame.length > 0 ? (
               <div>
                 <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-fuchsia-300">
                   DLC for {gameTitle}
@@ -326,45 +333,12 @@ export function DlcManagerSection({
                   })}
                 </div>
               </div>
-            )}
-
-            {otherResults.length > 0 && (
-              <div>
-                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  {query.trim() ? "More DLC Library Matches" : "Browse DLC Library"}
-                </p>
-                <div className="space-y-1">
-                  {otherResults.map((item) => {
-                    const added =
-                      attachedSlugs.has(item.slug) || attachedTitles.has(item.title.toLowerCase());
-                    return (
-                      <button
-                        key={item.slug}
-                        type="button"
-                        disabled={added}
-                        onClick={() => addCatalogDlc(item)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                          added
-                            ? "bg-emerald-500/10 text-emerald-300"
-                            : "bg-white/[0.03] text-slate-200 hover:bg-white/[0.08] hover:text-white"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold">{item.title}</p>
-                          <p className="truncate text-[11px] text-slate-400">
-                            {item.baseGameTitle} · {item.type} ({item.year})
-                          </p>
-                        </div>
-                        {added ? (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-                        ) : (
-                          <Plus className="h-3.5 w-3.5 shrink-0 text-fuchsia-300" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+            ) : (
+              <p className="px-1 py-2 text-center text-xs text-slate-400">
+                {allGameDlcs.length === 0
+                  ? `No curated DLC listed for ${gameTitle} yet. Type a name above to add a custom DLC.`
+                  : `No DLC for ${gameTitle} matches "${query.trim()}".`}
+              </p>
             )}
 
             {query.trim().length > 0 && (
