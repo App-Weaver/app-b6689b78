@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Home from "@/app/page";
+import { PlayQueueApp } from "@/components/playqueue/playqueue-app";
 import {
   createHubBridge,
   isEmbeddedInHub,
@@ -48,21 +48,29 @@ export function HubApp() {
     }
   }, []);
 
+  const hubUser = hubSession
+    ? {
+        id: hubSession.user.id,
+        name: hubSession.user.name || hubSession.user.email || "Player",
+        email: hubSession.user.email || "",
+      }
+    : null;
+
   return (
     <HubNavigationProvider value={navigate}>
-      {pathname === "/auth" ? (
-        <main className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <p className="text-sm text-slate-500">
+      {pathname === "/auth" || pathname === "/account" ? (
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-[#0B0D14] p-8 text-center text-slate-200">
+          <p className="max-w-sm text-sm text-slate-300">
             {hubSession
               ? `Signed in via Game Hub as ${hubSession.user.name || hubSession.user.email}. Manage your account from the Game Hub lobby.`
-              : "Sign in from the Game Hub lobby to sync your progress across devices."}
+              : "Sign in from the Game Hub lobby to sync your library across devices."}
           </p>
           <div className="flex items-center gap-2">
             {embedded && (
               <button
                 type="button"
                 onClick={() => bridgeRef.current?.exitToHub()}
-                className="rounded-lg border px-4 py-2 text-sm font-medium"
+                className="rounded-xl border border-white/15 px-4 py-2 text-sm font-medium text-white hover:bg-white/10"
               >
                 Open Game Hub Lobby
               </button>
@@ -70,14 +78,14 @@ export function HubApp() {
             <button
               type="button"
               onClick={() => navigate("/")}
-              className="rounded-lg border px-4 py-2 text-sm font-medium"
+              className="rounded-xl bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-500"
             >
-              Back
+              Back to PlayQueue
             </button>
           </div>
         </main>
       ) : (
-        <Home />
+        <PlayQueueApp initialUser={hubUser} />
       )}
     </HubNavigationProvider>
   );
