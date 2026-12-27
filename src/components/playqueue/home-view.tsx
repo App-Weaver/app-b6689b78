@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -56,13 +56,16 @@ type HomeViewProps = {
   onLoadSamples: () => Promise<void>;
 };
 
-function seededRandom(seed: number): () => number {
-  let s = seed % 2147483647;
-  if (s <= 0) s += 2147483646;
-  return () => {
-    s = (s * 16807) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
+const INITIAL_SUGGESTION_COUNT = 12;
+const SUGGESTION_BATCH_SIZE = 12;
+
+function hashSlugWithSeed(slug: string, seed: number): number {
+  let h = (seed * 2654435761) >>> 0;
+  for (let i = 0; i < slug.length; i += 1) {
+    h = Math.imul(h ^ slug.charCodeAt(i), 2246822519) >>> 0;
+    h = ((h << 13) | (h >>> 19)) >>> 0;
+  }
+  return (h % 1000000) / 1000000;
 }
 
 type HomeShelfItem = {
@@ -71,66 +74,63 @@ type HomeShelfItem = {
   activeDlc: GameDlcEntry | null;
 };
 
-function pickDiverseDiscoveries(
+/**
+ * Orders the full discovery pool into genre- and platform-diverse batches so
+ * infinite scrolling stays fresh, and uses per-slug seeded hashing so removing
+ * one card (Want to Play / Not Interested) doesn't reshuffle the rest of the feed.
+ */
+function buildDiverseDiscoveryFeed(
   pool: DiscoverySuggestion[],
   seed: number,
-  maxCount = 6,
+  batchSize = SUGGESTION_BATCH_SIZE,
 ): DiscoverySuggestion[] {
-  if (pool.length <= maxCount) {
-    const copy = [...pool];
-    const rand = seededRandom(seed);
-    for (let i = copy.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(rand() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
-  }
+  if (pool.length <= 1) return [...pool];
 
-  const rand = seededRandom(seed);
-  // Weighted shuffle: gives taste-aligned titles a gentle nudge while staying fresh every shuffle
-  const weighted = pool
+  // Weighted deterministic order: nudges taste-aligned titles higher while varying every shuffle
+  const remaining = pool
     .map((item) => ({
       item,
-      roll: rand() + Math.min(item.tasteScore, 6) * 0.06,
+      roll: hashSlugWithSeed(item.game.slug, seed) + Math.min(item.tasteScore, 6) * 0.06,
     }))
     .sort((a, b) => b.roll - a.roll)
     .map((entry) => entry.item);
 
-  // Prioritize varied primary genres and a healthy spread across the user's platforms
-  const picked: DiscoverySuggestion[] = [];
-  const usedGenres = new Set<string>();
-  const platformCounts = new Map<string, number>();
-  const deferred: DiscoverySuggestion[] = [];
+  const ordered: DiscoverySuggestion[] = [];
+  let cursor = remaining;
 
-  for (const item of weighted) {
-    const primary = item.game.genres[0] ?? "Other";
-    const platCount = platformCounts.get(item.recommendedPlatform) ?? 0;
-    if (!usedGenres.has(primary) && platCount < 2 && picked.length < maxCount) {
-      usedGenres.add(primary);
-      platformCounts.set(item.recommendedPlatform, platCount + 1);
-      picked.push(item);
-    } else {
-      deferred.push(item);
+  while (cursor.length > 0) {
+    const batch: DiscoverySuggestion[] = [];
+    const usedGenres = new Set<string>();
+    const platformCounts = new Map<string, number>();
+    const deferred: DiscoverySuggestion[] = [];
+    const targetBatch = Math.min(batchSize, cursor.length);
+
+    for (const item of cursor) {
+      const primary = item.game.genres[0] ?? "Other";
+      const platCount = platformCounts.get(item.recommendedPlatform) ?? 0;
+      if (!usedGenres.has(primary) && platCount < 3 && batch.length < targetBatch) {
+        usedGenres.add(primary);
+        platformCounts.set(item.recommendedPlatform, platCount + 1);
+        batch.push(item);
+      } else {
+        deferred.push(item);
+      }
     }
+
+    const leftover: DiscoverySuggestion[] = [];
+    for (const item of deferred) {
+      if (batch.length < targetBatch) {
+        batch.push(item);
+      } else {
+        leftover.push(item);
+      }
+    }
+
+    ordered.push(...batch);
+    cursor = leftover;
   }
 
-  for (const item of deferred) {
-    if (picked.length >= maxCount) break;
-    const primary = item.game.genres[0] ?? "Other";
-    if (!usedGenres.has(primary)) {
-      usedGenres.add(primary);
-      picked.push(item);
-    }
-  }
-
-  for (const item of deferred) {
-    if (picked.length >= maxCount) break;
-    if (!picked.includes(item)) {
-      picked.push(item);
-    }
-  }
-
-  return picked;
+  return ordered;
 }
 
 export function HomeView({
@@ -154,6 +154,11 @@ export function HomeView({
   const [filterGenre, setFilterGenre] = useState<string>("All");
   const [addingSlug, setAddingSlug] = useState<string | null>(null);
   const [showHiddenPanel, setShowHiddenPanel] = useState(false);
+  const [scrollState, setScrollState] = useState<{ key: string; count: number }>({
+    key: "",
+    count: INITIAL_SUGGESTION_COUNT,
+  });
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   // Optional AI recommendation state
   const [aiLoading, setAiLoading] = useState(false);
@@ -232,10 +237,44 @@ export function HomeView({
     return platformDiscoveryPool.filter((item) => item.game.genres.includes(filterGenre));
   }, [platformDiscoveryPool, filterGenre]);
 
-  const suggestions = useMemo(
-    () => pickDiverseDiscoveries(discoveryPool, shuffleSeed, 6),
+  const orderedDiscoveries = useMemo(
+    () => buildDiverseDiscoveryFeed(discoveryPool, shuffleSeed),
     [discoveryPool, shuffleSeed],
   );
+
+  const feedKey = `${shuffleSeed}|${filterGenre}|${selectedSuggestionPlatforms.join(",")}`;
+  const visibleCount =
+    scrollState.key === feedKey ? scrollState.count : INITIAL_SUGGESTION_COUNT;
+
+  const suggestions = useMemo(
+    () => orderedDiscoveries.slice(0, visibleCount),
+    [orderedDiscoveries, visibleCount],
+  );
+
+  const hasMoreSuggestions = suggestions.length < orderedDiscoveries.length;
+
+  useEffect(() => {
+    if (!hasMoreSuggestions) return;
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setScrollState((prev) => ({
+            key: feedKey,
+            count:
+              (prev.key === feedKey ? prev.count : INITIAL_SUGGESTION_COUNT) +
+              SUGGESTION_BATCH_SIZE,
+          }));
+        }
+      },
+      { rootMargin: "420px 0px" },
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreSuggestions, feedKey, suggestions.length]);
 
   function updateDlcStatusQuick(
     game: GameEntry,
@@ -286,7 +325,10 @@ export function HomeView({
     setAiError(null);
     setAiText(null);
     try {
-      const candidateBatch = pickDiverseDiscoveries(discoveryPool, shuffleSeed + 17, 16);
+      const candidateBatch = buildDiverseDiscoveryFeed(
+        discoveryPool,
+        shuffleSeed + 17,
+      ).slice(0, 16);
       const res = await fetch("/api/ai/recommend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -904,82 +946,111 @@ export function HomeView({
             )}
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {suggestions.map((suggestion) => {
-              const { game, matchingPlatforms, recommendedPlatform } = suggestion;
-              const extraPlatformCount = Math.max(0, matchingPlatforms.length - 1);
-              const isAdding = addingSlug === game.slug;
+          <>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+              {suggestions.map((suggestion) => {
+                const { game, matchingPlatforms, recommendedPlatform } = suggestion;
+                const extraPlatformCount = Math.max(0, matchingPlatforms.length - 1);
+                const isAdding = addingSlug === game.slug;
 
-              return (
-                <article
-                  key={game.slug}
-                  className="animate-card-in group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#131724] shadow-md transition duration-200 hover:-translate-y-0.5 hover:border-violet-500/40"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onInspectCatalogGame(game, recommendedPlatform)}
-                    className="relative block aspect-[3/4] w-full overflow-hidden text-left"
+                return (
+                  <article
+                    key={game.slug}
+                    className="animate-card-in group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#131724] shadow-md transition duration-200 hover:-translate-y-0.5 hover:border-violet-500/40"
                   >
-                    <GameCover
-                      title={game.title}
-                      coverUrl={game.coverUrl}
-                      catalogSlug={game.slug}
-                      genres={game.genres}
-                      accent={game.accent}
-                      className="h-full w-full transition duration-300 group-hover:scale-[1.03]"
-                    />
-                    <span className="absolute top-2 right-2 rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-semibold text-slate-200 backdrop-blur-xs">
-                      {game.year}
-                    </span>
-                  </button>
-
-                  <div className="flex flex-1 flex-col p-2.5 sm:p-3">
                     <button
                       type="button"
                       onClick={() => onInspectCatalogGame(game, recommendedPlatform)}
-                      className="text-left"
+                      className="relative block aspect-[3/4] w-full overflow-hidden text-left"
                     >
-                      <h3 className="line-clamp-1 text-xs font-bold text-white transition group-hover:text-violet-300 sm:text-sm">
-                        {game.title}
-                      </h3>
+                      <GameCover
+                        title={game.title}
+                        coverUrl={game.coverUrl}
+                        catalogSlug={game.slug}
+                        genres={game.genres}
+                        accent={game.accent}
+                        className="h-full w-full transition duration-300 group-hover:scale-[1.03]"
+                      />
+                      <span className="absolute top-2 right-2 rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-semibold text-slate-200 backdrop-blur-xs">
+                        {game.year}
+                      </span>
                     </button>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                      <PlatformBadge platform={recommendedPlatform} />
-                      {extraPlatformCount > 0 && (
-                        <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
-                          +{extraPlatformCount}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 truncate text-[11px] text-slate-400">
-                      {game.genres.slice(0, 2).join(" · ")}
-                    </p>
 
-                    <div className="mt-auto flex items-center gap-1.5 pt-3">
+                    <div className="flex flex-1 flex-col p-2.5 sm:p-3">
                       <button
                         type="button"
-                        disabled={isAdding}
-                        onClick={() => void handleQuickAddDiscovery(suggestion)}
-                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600/90 px-2.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 active:scale-[0.98] disabled:opacity-60"
+                        onClick={() => onInspectCatalogGame(game, recommendedPlatform)}
+                        className="text-left"
                       >
-                        <Plus className="h-3.5 w-3.5" />
-                        {isAdding ? "Adding…" : "Want to Play"}
+                        <h3 className="line-clamp-1 text-xs font-bold text-white transition group-hover:text-violet-300 sm:text-sm">
+                          {game.title}
+                        </h3>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onMarkNotInterested(game)}
-                        title="Not interested"
-                        aria-label={`Mark ${game.title} as not interested`}
-                        className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-200 active:scale-[0.95]"
-                      >
-                        <EyeOff className="h-4 w-4" />
-                      </button>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                        <PlatformBadge platform={recommendedPlatform} />
+                        {extraPlatformCount > 0 && (
+                          <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                            +{extraPlatformCount}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 truncate text-[11px] text-slate-400">
+                        {game.genres.slice(0, 2).join(" · ")}
+                      </p>
+
+                      <div className="mt-auto flex items-center gap-1.5 pt-3">
+                        <button
+                          type="button"
+                          disabled={isAdding}
+                          onClick={() => void handleQuickAddDiscovery(suggestion)}
+                          className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600/90 px-2.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 active:scale-[0.98] disabled:opacity-60"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          {isAdding ? "Adding…" : "Want to Play"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onMarkNotInterested(game)}
+                          title="Not interested"
+                          aria-label={`Mark ${game.title} as not interested`}
+                          className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-200 active:scale-[0.95]"
+                        >
+                          <EyeOff className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Infinite scroll sentinel & status footer */}
+            <div ref={loadMoreRef} className="mt-6 flex flex-col items-center justify-center gap-2 py-2">
+              {hasMoreSuggestions ? (
+                <>
+                  <p className="text-xs text-slate-400">
+                    Showing {suggestions.length} of {orderedDiscoveries.length} suggestions — scroll for more
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setScrollState({
+                        key: feedKey,
+                        count: visibleCount + SUGGESTION_BATCH_SIZE,
+                      })
+                    }
+                    className="inline-flex min-h-[38px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] px-4 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/10 active:scale-[0.98]"
+                  >
+                    Load more
+                  </button>
+                </>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  Showing all {orderedDiscoveries.length} matching suggestions
+                </p>
+              )}
+            </div>
+          </>
         )}
       </section>
     </div>
