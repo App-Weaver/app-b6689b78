@@ -660,6 +660,34 @@ function foldDiacritics(value: string): string {
     .toLowerCase();
 }
 
+function normalizeCoverLookupKey(value: string): string {
+  return foldDiacritics(value).replace(/[^a-z0-9]+/g, "");
+}
+
+const COVER_BY_SLUG = new Map<string, string>();
+const COVER_BY_TITLE = new Map<string, string>();
+
+for (const game of GAME_CATALOG) {
+  if (game.coverUrl) {
+    COVER_BY_SLUG.set(game.slug, game.coverUrl);
+    COVER_BY_TITLE.set(normalizeCoverLookupKey(game.title), game.coverUrl);
+  }
+}
+
+export function resolveCatalogCover(
+  coverUrl: string | null | undefined,
+  title: string,
+  catalogSlug?: string | null,
+): string | null {
+  if (coverUrl && coverUrl.trim().length > 0) return coverUrl;
+  if (catalogSlug) {
+    const bySlug = COVER_BY_SLUG.get(catalogSlug.trim().toLowerCase());
+    if (bySlug) return bySlug;
+  }
+  const byTitle = COVER_BY_TITLE.get(normalizeCoverLookupKey(title));
+  return byTitle ?? null;
+}
+
 const PLATFORM_SEARCH_ALIASES: Record<string, string> = {
   "nintendo switch 2": "switch 2 ns2",
   "nintendo switch": "switch ns",

@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { Gamepad2 } from "lucide-react";
+import { resolveCatalogCover } from "@/lib/game-catalog";
 
 type GameCoverProps = {
   title: string;
   coverUrl: string | null;
+  catalogSlug?: string | null;
   genres?: string[];
   accent?: string;
   className?: string;
@@ -33,15 +35,16 @@ function hashTitle(title: string): number {
 export function GameCover({
   title,
   coverUrl,
+  catalogSlug,
   genres = [],
   accent,
   className = "",
   compact = false,
 }: GameCoverProps) {
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
-  const showImage = Boolean(coverUrl) && !failed;
+  const resolvedUrl = resolveCatalogCover(coverUrl, title, catalogSlug);
+  const showImage = Boolean(resolvedUrl) && failedUrl !== resolvedUrl;
   const gradientClass = FALLBACK_GRADIENTS[hashTitle(title) % FALLBACK_GRADIENTS.length];
   const primaryGenre = genres[0] ?? "Game";
 
@@ -53,22 +56,17 @@ export function GameCover({
       {showImage ? (
         <>
           <div
-            className={`absolute inset-0 bg-gradient-to-br ${gradientClass} transition-opacity duration-300 ${
-              loaded ? "opacity-0" : "opacity-60"
-            }`}
+            className={`absolute inset-0 bg-gradient-to-br ${gradientClass} opacity-50`}
           />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={coverUrl!}
+            src={resolvedUrl!}
             alt={title}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
-            onLoad={() => setLoaded(true)}
-            onError={() => setFailed(true)}
-            className={`h-full w-full object-cover transition-opacity duration-300 ${
-              loaded ? "opacity-100" : "opacity-0"
-            }`}
+            onError={() => setFailedUrl(resolvedUrl)}
+            className="relative h-full w-full object-cover"
           />
         </>
       ) : (
