@@ -212,6 +212,7 @@ export function PlayQueueApp({
         rating: input.rating ?? null,
         completionDate: input.completionDate ?? null,
         notes: input.notes ?? null,
+        dlcs: input.dlcs ?? [],
         updatedAt: nowIso,
       };
 

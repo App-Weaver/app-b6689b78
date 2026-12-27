@@ -1,8 +1,13 @@
 "use client";
 
-import { AlertTriangle, CalendarClock, Star } from "lucide-react";
+import { AlertTriangle, CalendarClock, Puzzle, Star } from "lucide-react";
 import { getPlatformAccent, getPlatformShortLabel } from "@/lib/platforms";
-import { getDueDateInfo, type GameSource, type GameStatus } from "@/lib/types";
+import {
+  getDueDateInfo,
+  type GameDlcEntry,
+  type GameSource,
+  type GameStatus,
+} from "@/lib/types";
 
 const STATUS_STYLES: Record<GameStatus, string> = {
   "Currently Playing": "bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30",
@@ -90,6 +95,41 @@ export function DueDateBadge({
         <CalendarClock className="h-3 w-3 shrink-0" />
       )}
       {info.label}
+    </span>
+  );
+}
+
+export function DlcSummaryBadge({ dlcs }: { dlcs: GameDlcEntry[] }) {
+  if (!dlcs || dlcs.length === 0) return null;
+
+  const playing = dlcs.filter((d) => d.status === "Currently Playing");
+  const want = dlcs.filter((d) => d.status === "Want to Play");
+  const completed = dlcs.filter((d) => d.status === "Completed");
+
+  let label = `${dlcs.length} DLC`;
+  let colorClass = "bg-fuchsia-500/15 text-fuchsia-200 ring-1 ring-fuchsia-500/35";
+
+  if (playing.length > 0) {
+    label = playing.length === 1 ? `DLC: Playing` : `${playing.length} DLC Playing`;
+    colorClass = "bg-sky-500/15 text-sky-200 ring-1 ring-sky-500/35";
+  } else if (completed.length === dlcs.length) {
+    label = dlcs.length === 1 ? "DLC Done" : `${dlcs.length}/${dlcs.length} DLC Done`;
+    colorClass = "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/30";
+  } else if (want.length > 0) {
+    label =
+      completed.length > 0
+        ? `${completed.length}/${dlcs.length} DLC · ${want.length} queued`
+        : `${want.length} DLC queued`;
+    colorClass = "bg-fuchsia-500/15 text-fuchsia-200 ring-1 ring-fuchsia-500/35";
+  }
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${colorClass}`}
+      title={dlcs.map((d) => `${d.title} (${d.status})`).join(", ")}
+    >
+      <Puzzle className="h-3 w-3 shrink-0" />
+      {label}
     </span>
   );
 }

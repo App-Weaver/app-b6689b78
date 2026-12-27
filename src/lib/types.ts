@@ -19,6 +19,17 @@ export type GameSource = (typeof GAME_SOURCES)[number];
 
 export type ActiveTab = "home" | "library" | "stats" | "platforms";
 
+export type GameDlcEntry = {
+  id: string;
+  slug: string | null;
+  title: string;
+  status: GameStatus;
+  completionDate: string | null; // YYYY-MM-DD
+  rating: number | null; // 1..5
+  notes: string | null;
+  addedAt: string; // ISO string
+};
+
 export type GameEntry = {
   id: string;
   title: string;
@@ -34,6 +45,7 @@ export type GameEntry = {
   rating: number | null; // 1..5
   completionDate: string | null; // YYYY-MM-DD
   notes: string | null;
+  dlcs: GameDlcEntry[];
   updatedAt: string; // ISO string
 };
 
@@ -50,6 +62,7 @@ export type CreateGameInput = {
   rating?: number | null;
   completionDate?: string | null;
   notes?: string | null;
+  dlcs?: GameDlcEntry[];
 };
 
 export type UpdateGameInput = Partial<CreateGameInput>;

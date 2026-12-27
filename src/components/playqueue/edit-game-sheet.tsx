@@ -6,12 +6,14 @@ import {
   GAME_SOURCES,
   GAME_STATUSES,
   getTodayLocalDate,
+  type GameDlcEntry,
   type GameEntry,
   type GameSource,
   type GameStatus,
   type UpdateGameInput,
 } from "@/lib/types";
 import { StarRatingInput } from "./badges";
+import { DlcManagerSection } from "./dlc-manager-section";
 import { GameCover } from "./game-cover";
 
 type EditGameSheetProps = {
@@ -57,6 +59,7 @@ function EditGameSheetContent({
   const [rating, setRating] = useState<number | null>(game.rating);
   const [completionDate, setCompletionDate] = useState(game.completionDate ?? "");
   const [notes, setNotes] = useState(game.notes ?? "");
+  const [dlcs, setDlcs] = useState<GameDlcEntry[]>(() => game.dlcs ?? []);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +89,7 @@ function EditGameSheetContent({
         rating,
         completionDate: completionDate || null,
         notes: notes.trim() || null,
+        dlcs,
       });
       onClose();
     } catch (err) {
@@ -149,7 +153,7 @@ function EditGameSheetContent({
           {/* Status */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Playthrough Status
+              Base Game Status
             </label>
             <div className="mt-2 grid grid-cols-2 gap-2">
               {GAME_STATUSES.map((st) => {
@@ -171,6 +175,14 @@ function EditGameSheetContent({
               })}
             </div>
           </div>
+
+          {/* DLC & Expansions */}
+          <DlcManagerSection
+            gameTitle={game.title}
+            catalogSlug={game.catalogSlug}
+            dlcs={dlcs}
+            onChange={setDlcs}
+          />
 
           {/* Platform */}
           <div>

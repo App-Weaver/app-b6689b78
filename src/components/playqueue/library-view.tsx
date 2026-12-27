@@ -22,6 +22,7 @@ import {
   type GameStatus,
 } from "@/lib/types";
 import {
+  DlcSummaryBadge,
   DueDateBadge,
   PlatformBadge,
   SourceBadge,
@@ -74,12 +75,17 @@ export function LibraryView({
   const filteredAndSorted = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = games.filter((game) => {
-      if (statusFilter !== "All" && game.status !== statusFilter) return false;
+      if (statusFilter !== "All") {
+        const matchesBase = game.status === statusFilter;
+        const matchesDlc = (game.dlcs ?? []).some((d) => d.status === statusFilter);
+        if (!matchesBase && !matchesDlc) return false;
+      }
       if (platformFilter !== "All" && game.platform !== platformFilter) return false;
       if (sourceFilter !== "All" && game.source !== sourceFilter) return false;
       if (genreFilter !== "All" && !game.genres.includes(genreFilter)) return false;
       if (q) {
-        const hay = `${game.title} ${game.platform} ${game.source} ${game.sourceNote ?? ""} ${game.genres.join(" ")} ${game.notes ?? ""}`.toLowerCase();
+        const dlcText = (game.dlcs ?? []).map((d) => `${d.title} ${d.status}`).join(" ");
+        const hay = `${game.title} ${game.platform} ${game.source} ${game.sourceNote ?? ""} ${game.genres.join(" ")} ${game.notes ?? ""} ${dlcText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -393,6 +399,7 @@ export function LibraryView({
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <PlatformBadge platform={game.platform} />
                       <SourceBadge source={game.source} sourceNote={game.sourceNote} />
+                      <DlcSummaryBadge dlcs={game.dlcs} />
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       {game.rating && <StarRatingDisplay rating={game.rating} />}
@@ -431,6 +438,7 @@ export function LibraryView({
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <PlatformBadge platform={game.platform} />
                       <SourceBadge source={game.source} sourceNote={game.sourceNote} />
+                      <DlcSummaryBadge dlcs={game.dlcs} />
                     </div>
                     <div className="mt-2.5 flex items-center justify-between">
                       <StarRatingDisplay rating={game.rating} />
@@ -543,7 +551,10 @@ export function LibraryView({
                         <SourceBadge source={game.source} sourceNote={game.sourceNote} />
                       </td>
                       <td className="px-3 py-2.5">
-                        <StatusBadge status={game.status} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={game.status} />
+                          <DlcSummaryBadge dlcs={game.dlcs} />
+                        </div>
                       </td>
                       <td className="px-3 py-2.5">
                         <StarRatingDisplay rating={game.rating} />

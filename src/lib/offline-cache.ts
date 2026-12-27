@@ -20,7 +20,11 @@ export function loadCachedGames(scope: string): GameEntry[] | null {
     const raw = window.localStorage.getItem(gamesKey(scope));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as GameEntry[]) : null;
+    if (!Array.isArray(parsed)) return null;
+    return parsed.map((item) => ({
+      ...(item as GameEntry),
+      dlcs: Array.isArray((item as GameEntry).dlcs) ? (item as GameEntry).dlcs : [],
+    }));
   } catch {
     return null;
   }
@@ -111,6 +115,7 @@ export function createSampleLibrary(): GameEntry[] {
       rating: 5,
       completionDate: null,
       notes: "Reached the surface boss — trying staff builds next.",
+      dlcs: [],
       updatedAt: iso(1),
     },
     {
@@ -128,6 +133,7 @@ export function createSampleLibrary(): GameEntry[] {
       rating: 5,
       completionDate: null,
       notes: "Just finished Wind Temple, heading to Eldin.",
+      dlcs: [],
       updatedAt: iso(2),
     },
     {
@@ -145,6 +151,7 @@ export function createSampleLibrary(): GameEntry[] {
       rating: null,
       completionDate: null,
       notes: "Great for quick 20-minute runs.",
+      dlcs: [],
       updatedAt: iso(9),
     },
     {
@@ -162,6 +169,7 @@ export function createSampleLibrary(): GameEntry[] {
       rating: null,
       completionDate: null,
       notes: "Picked up on hold — play before due date!",
+      dlcs: [],
       updatedAt: iso(5),
     },
     {
@@ -179,6 +187,18 @@ export function createSampleLibrary(): GameEntry[] {
       rating: null,
       completionDate: null,
       notes: "Go in completely blind.",
+      dlcs: [
+        {
+          id: "sample-dlc-ow",
+          slug: "outer-wilds-echoes-of-the-eye",
+          title: "Echoes of the Eye",
+          status: "Want to Play",
+          completionDate: null,
+          rating: null,
+          notes: null,
+          addedAt: iso(25),
+        },
+      ],
       updatedAt: iso(25),
     },
     {
@@ -196,6 +216,7 @@ export function createSampleLibrary(): GameEntry[] {
       rating: null,
       completionDate: null,
       notes: null,
+      dlcs: [],
       updatedAt: iso(7),
     },
     {
@@ -213,6 +234,28 @@ export function createSampleLibrary(): GameEntry[] {
       rating: 5,
       completionDate: dateOffset(-60),
       notes: "108% completion. Unforgettable atmosphere.",
+      dlcs: [
+        {
+          id: "sample-dlc-hk-1",
+          slug: "hollow-knight-the-grimm-troupe",
+          title: "The Grimm Troupe",
+          status: "Completed",
+          completionDate: dateOffset(-55),
+          rating: 5,
+          notes: null,
+          addedAt: iso(120),
+        },
+        {
+          id: "sample-dlc-hk-2",
+          slug: "hollow-knight-godmaster",
+          title: "Godmaster",
+          status: "Currently Playing",
+          completionDate: null,
+          rating: null,
+          notes: "Working through Pantheon of Hallownest.",
+          addedAt: iso(30),
+        },
+      ],
       updatedAt: iso(60),
     },
     {
@@ -230,6 +273,18 @@ export function createSampleLibrary(): GameEntry[] {
       rating: 5,
       completionDate: dateOffset(-340),
       notes: "Dex/Faith build, beat Malenia!",
+      dlcs: [
+        {
+          id: "sample-dlc-er",
+          slug: "elden-ring-shadow-of-the-erdtree",
+          title: "Shadow of the Erdtree",
+          status: "Want to Play",
+          completionDate: null,
+          rating: null,
+          notes: "Ready to enter the Land of Shadow next!",
+          addedAt: iso(14),
+        },
+      ],
       updatedAt: iso(340),
     },
     {
@@ -247,6 +302,7 @@ export function createSampleLibrary(): GameEntry[] {
       rating: 3,
       completionDate: null,
       notes: "Loved the writing, might revisit later on PC.",
+      dlcs: [],
       updatedAt: iso(150),
     },
   ];

@@ -3,7 +3,7 @@ import { getServerSession, getSessionUserIds } from "@/lib/auth/server";
 import { getSql } from "@/lib/db";
 import { ensureSchema } from "@/lib/schema";
 import { isValidGameSource, isValidGameStatus } from "@/lib/types";
-import { mapRowToGameEntry } from "@/lib/game-mapper";
+import { mapRowToGameEntry, sanitizeDlcEntries } from "@/lib/game-mapper";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,7 +50,7 @@ export async function PATCH(
 
   const existingRows = await sql`
     SELECT id, catalog_slug, title, cover_url, genres, platform, source, source_note,
-           due_date, status, date_added, rating, completion_date, notes, updated_at
+           due_date, status, date_added, rating, completion_date, notes, dlcs, updated_at
     FROM game_entries
     WHERE id = ${id} AND user_id = ANY(${userIds})
     LIMIT 1
@@ -96,6 +96,7 @@ export async function PATCH(
       ? sanitizeOptionalDate(body.completionDate)
       : current.completionDate;
   const nextNotes = "notes" in body ? sanitizeOptionalText(body.notes, 1000) : current.notes;
+  const nextDlcs = "dlcs" in body ? sanitizeDlcEntries(body.dlcs) : current.dlcs;
 
   const updatedRows = await sql`
     UPDATE game_entries
@@ -108,10 +109,11 @@ export async function PATCH(
         rating = ${nextRating},
         completion_date = ${nextCompletionDate},
         notes = ${nextNotes},
+        dlcs = ${JSON.stringify(nextDlcs)}::jsonb,
         updated_at = NOW()
     WHERE id = ${id} AND user_id = ANY(${userIds})
     RETURNING id, catalog_slug, title, cover_url, genres, platform, source, source_note,
-              due_date, status, date_added, rating, completion_date, notes, updated_at
+              due_date, status, date_added, rating, completion_date, notes, dlcs, updated_at
   `;
 
   return NextResponse.json({

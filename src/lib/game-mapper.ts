@@ -1,4 +1,9 @@
-import { isValidGameSource, isValidGameStatus, type GameEntry } from "@/lib/types";
+import {
+  isValidGameSource,
+  isValidGameStatus,
+  type GameDlcEntry,
+  type GameEntry,
+} from "@/lib/types";
 
 function formatDateColumn(value: unknown): string | null {
   if (!value) return null;
@@ -23,6 +28,47 @@ function formatTimestampColumn(value: unknown): string {
     return value;
   }
   return new Date().toISOString();
+}
+
+export function sanitizeDlcEntries(value: unknown): GameDlcEntry[] {
+  if (!Array.isArray(value)) return [];
+  const result: GameDlcEntry[] = [];
+  const seenIds = new Set<string>();
+
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const title = typeof item.title === "string" ? item.title.trim().slice(0, 140) : "";
+    if (!title) continue;
+
+    const rawId = typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 80) : `dlc-${result.length + 1}`;
+    if (seenIds.has(rawId)) continue;
+    seenIds.add(rawId);
+
+    const rawRating =
+      item.rating === null || item.rating === undefined || item.rating === ""
+        ? null
+        : Number(item.rating);
+    const rating =
+      rawRating !== null && Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5
+        ? rawRating
+        : null;
+
+    result.push({
+      id: rawId,
+      slug: typeof item.slug === "string" && item.slug.trim() ? item.slug.trim().slice(0, 120) : null,
+      title,
+      status: isValidGameStatus(item.status) ? item.status : "Want to Play",
+      completionDate: formatDateColumn(item.completionDate),
+      rating,
+      notes: typeof item.notes === "string" && item.notes.trim() ? item.notes.trim().slice(0, 400) : null,
+      addedAt: formatTimestampColumn(item.addedAt),
+    });
+
+    if (result.length >= 30) break;
+  }
+
+  return result;
 }
 
 export function mapRowToGameEntry(row: Record<string, unknown>): GameEntry {
@@ -54,6 +100,7 @@ export function mapRowToGameEntry(row: Record<string, unknown>): GameEntry {
     rating,
     completionDate: formatDateColumn(row.completion_date),
     notes: typeof row.notes === "string" ? row.notes : null,
+    dlcs: sanitizeDlcEntries(row.dlcs),
     updatedAt: formatTimestampColumn(row.updated_at),
   };
 }

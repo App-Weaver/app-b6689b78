@@ -9,10 +9,12 @@ import {
   getTodayLocalDate,
   type CatalogGame,
   type CreateGameInput,
+  type GameDlcEntry,
   type GameSource,
   type GameStatus,
 } from "@/lib/types";
 import { StarRatingInput } from "./badges";
+import { DlcManagerSection } from "./dlc-manager-section";
 import { GameCover } from "./game-cover";
 
 const BROWSE_GENRES = [
@@ -77,6 +79,7 @@ function AddGameModalContent({
   const [rating, setRating] = useState<number | null>(null);
   const [completionDate, setCompletionDate] = useState("");
   const [notes, setNotes] = useState("");
+  const [dlcs, setDlcs] = useState<GameDlcEntry[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -134,6 +137,7 @@ function AddGameModalContent({
   function chooseCatalogGame(game: CatalogGame) {
     setSelected(game);
     setSelectedGenres(game.genres);
+    setDlcs([]);
     setEditingGenres(game.slug.startsWith("steam-"));
     setError(null);
   }
@@ -149,6 +153,7 @@ function AddGameModalContent({
       genres: [],
     });
     setSelectedGenres([]);
+    setDlcs([]);
     setEditingGenres(true);
     setError(null);
   }
@@ -205,6 +210,7 @@ function AddGameModalContent({
         rating,
         completionDate: completionDate || null,
         notes: notes.trim() || null,
+        dlcs,
       });
       onClose();
     } catch (err) {
@@ -572,6 +578,16 @@ function AddGameModalContent({
                   );
                 })}
               </div>
+            </div>
+
+            {/* DLC & Expansions (Optional) */}
+            <div className="mt-5">
+              <DlcManagerSection
+                gameTitle={selected.title}
+                catalogSlug={selected.slug}
+                dlcs={dlcs}
+                onChange={setDlcs}
+              />
             </div>
 
             {/* Optional Rating & Completion Date */}

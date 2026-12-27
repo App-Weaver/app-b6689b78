@@ -26,7 +26,7 @@ export default async function HomePage() {
       const [gameRows, platformRows] = await Promise.all([
         sql`
           SELECT id, catalog_slug, title, cover_url, genres, platform, source, source_note,
-                 due_date, status, date_added, rating, completion_date, notes, updated_at
+                 due_date, status, date_added, rating, completion_date, notes, dlcs, updated_at
           FROM game_entries
           WHERE user_id = ANY(${userIds})
           ORDER BY date_added DESC

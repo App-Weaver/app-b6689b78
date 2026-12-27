@@ -2,11 +2,12 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession, getSessionUserIds } from "@/lib/auth/server";
 import { getSql } from "@/lib/db";
-import { mapRowToGameEntry } from "@/lib/game-mapper";
+import { mapRowToGameEntry, sanitizeDlcEntries } from "@/lib/game-mapper";
 import { ensureSchema } from "@/lib/schema";
 import {
   isValidGameSource,
   isValidGameStatus,
+  type GameDlcEntry,
   type GameEntry,
   type GameSource,
   type GameStatus,
@@ -67,6 +68,7 @@ type ValidatedEntry = {
   rating: number | null;
   completionDate: string | null;
   notes: string | null;
+  dlcs: GameDlcEntry[];
 };
 
 function validateEntryPayload(body: Record<string, unknown>): ValidatedEntry | { error: string } {
@@ -100,6 +102,7 @@ function validateEntryPayload(body: Record<string, unknown>): ValidatedEntry | {
     rating: sanitizeRating(body.rating),
     completionDate,
     notes: sanitizeOptionalText(body.notes, 1000),
+    dlcs: sanitizeDlcEntries(body.dlcs),
   };
 }
 
@@ -119,7 +122,7 @@ export async function GET() {
 
   const rows = await sql`
     SELECT id, catalog_slug, title, cover_url, genres, platform, source, source_note,
-           due_date, status, date_added, rating, completion_date, notes, updated_at
+           due_date, status, date_added, rating, completion_date, notes, dlcs, updated_at
     FROM game_entries
     WHERE user_id = ANY(${userIds})
     ORDER BY date_added DESC
@@ -162,16 +165,17 @@ export async function POST(request: NextRequest) {
       const rows = await sql`
         INSERT INTO game_entries (
           id, user_id, catalog_slug, title, cover_url, genres, platform,
-          source, source_note, due_date, status, rating, completion_date, notes
+          source, source_note, due_date, status, rating, completion_date, notes, dlcs
         )
         VALUES (
           ${id}, ${session.user.id}, ${validated.catalogSlug}, ${validated.title},
           ${validated.coverUrl}, ${JSON.stringify(validated.genres)}::jsonb, ${validated.platform},
           ${validated.source}, ${validated.sourceNote}, ${validated.dueDate},
-          ${validated.status}, ${validated.rating}, ${validated.completionDate}, ${validated.notes}
+          ${validated.status}, ${validated.rating}, ${validated.completionDate}, ${validated.notes},
+          ${JSON.stringify(validated.dlcs)}::jsonb
         )
         RETURNING id, catalog_slug, title, cover_url, genres, platform, source, source_note,
-                  due_date, status, date_added, rating, completion_date, notes, updated_at
+                  due_date, status, date_added, rating, completion_date, notes, dlcs, updated_at
       `;
       if (rows[0]) {
         created.push(mapRowToGameEntry(rows[0] as Record<string, unknown>));
@@ -189,16 +193,17 @@ export async function POST(request: NextRequest) {
   const rows = await sql`
     INSERT INTO game_entries (
       id, user_id, catalog_slug, title, cover_url, genres, platform,
-      source, source_note, due_date, status, rating, completion_date, notes
+      source, source_note, due_date, status, rating, completion_date, notes, dlcs
     )
     VALUES (
       ${id}, ${session.user.id}, ${validated.catalogSlug}, ${validated.title},
       ${validated.coverUrl}, ${JSON.stringify(validated.genres)}::jsonb, ${validated.platform},
       ${validated.source}, ${validated.sourceNote}, ${validated.dueDate},
-      ${validated.status}, ${validated.rating}, ${validated.completionDate}, ${validated.notes}
+      ${validated.status}, ${validated.rating}, ${validated.completionDate}, ${validated.notes},
+      ${JSON.stringify(validated.dlcs)}::jsonb
     )
     RETURNING id, catalog_slug, title, cover_url, genres, platform, source, source_note,
-              due_date, status, date_added, rating, completion_date, notes, updated_at
+              due_date, status, date_added, rating, completion_date, notes, dlcs, updated_at
   `;
 
   return NextResponse.json(

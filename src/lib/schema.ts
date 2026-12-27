@@ -25,8 +25,14 @@ export async function ensureSchema(): Promise<boolean> {
           rating SMALLINT CHECK (rating IS NULL OR (rating >= 1 AND rating <= 5)),
           completion_date DATE,
           notes TEXT,
+          dlcs JSONB NOT NULL DEFAULT '[]'::jsonb,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+      `;
+
+      await sql`
+        ALTER TABLE game_entries
+        ADD COLUMN IF NOT EXISTS dlcs JSONB NOT NULL DEFAULT '[]'::jsonb
       `;
 
       await sql`

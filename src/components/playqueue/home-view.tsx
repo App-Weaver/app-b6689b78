@@ -8,6 +8,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Puzzle,
   Shuffle,
   Sparkles,
   XCircle,
@@ -16,11 +17,19 @@ import {
   GAME_SOURCES,
   getDueDateInfo,
   getTodayLocalDate,
+  type GameDlcEntry,
   type GameEntry,
   type GameSource,
+  type GameStatus,
   type UpdateGameInput,
 } from "@/lib/types";
-import { DueDateBadge, PlatformBadge, SourceBadge, StarRatingDisplay } from "./badges";
+import {
+  DlcSummaryBadge,
+  DueDateBadge,
+  PlatformBadge,
+  SourceBadge,
+  StarRatingDisplay,
+} from "./badges";
 import { GameCover } from "./game-cover";
 
 type HomeViewProps = {
@@ -42,7 +51,17 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-function pickDiverseSuggestions(pool: GameEntry[], seed: number, maxCount = 6): GameEntry[] {
+type HomeShelfItem = {
+  key: string;
+  game: GameEntry;
+  activeDlc: GameDlcEntry | null;
+};
+
+function pickDiverseSuggestions(
+  pool: HomeShelfItem[],
+  seed: number,
+  maxCount = 6,
+): HomeShelfItem[] {
   if (pool.length <= maxCount) {
     const copy = [...pool];
     const rand = seededRandom(seed);
@@ -61,23 +80,23 @@ function pickDiverseSuggestions(pool: GameEntry[], seed: number, maxCount = 6): 
   }
 
   // Prioritize varied primary genres so the shelf feels fresh
-  const picked: GameEntry[] = [];
+  const picked: HomeShelfItem[] = [];
   const usedGenres = new Set<string>();
-  const deferred: GameEntry[] = [];
+  const deferred: HomeShelfItem[] = [];
 
-  for (const game of shuffled) {
-    const primary = game.genres[0] ?? "Other";
+  for (const item of shuffled) {
+    const primary = item.game.genres[0] ?? "Other";
     if (!usedGenres.has(primary) && picked.length < maxCount) {
       usedGenres.add(primary);
-      picked.push(game);
+      picked.push(item);
     } else {
-      deferred.push(game);
+      deferred.push(item);
     }
   }
 
-  for (const game of deferred) {
+  for (const item of deferred) {
     if (picked.length >= maxCount) break;
-    picked.push(game);
+    picked.push(item);
   }
 
   return picked;
@@ -103,32 +122,50 @@ export function HomeView({
   const [aiText, setAiText] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const currentlyPlaying = useMemo(() => {
-    const list = games.filter((g) => g.status === "Currently Playing");
+  const currentlyPlaying = useMemo<HomeShelfItem[]>(() => {
+    const items: HomeShelfItem[] = [];
+    for (const game of games) {
+      const activeDlc = (game.dlcs ?? []).find((d) => d.status === "Currently Playing") ?? null;
+      if (game.status === "Currently Playing") {
+        items.push({ key: game.id, game, activeDlc: null });
+      } else if (activeDlc) {
+        items.push({ key: `${game.id}:dlc:${activeDlc.id}`, game, activeDlc });
+      }
+    }
     // Sort urgent library due dates first
-    return list.sort((a, b) => {
-      const dueA = getDueDateInfo(a.dueDate, a.source)?.daysDiff ?? 9999;
-      const dueB = getDueDateInfo(b.dueDate, b.source)?.daysDiff ?? 9999;
+    return items.sort((a, b) => {
+      const dueA = getDueDateInfo(a.game.dueDate, a.game.source)?.daysDiff ?? 9999;
+      const dueB = getDueDateInfo(b.game.dueDate, b.game.source)?.daysDiff ?? 9999;
       if (dueA !== dueB) return dueA - dueB;
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      return new Date(b.game.updatedAt).getTime() - new Date(a.game.updatedAt).getTime();
     });
   }, [games]);
 
-  const wantToPlay = useMemo(
-    () => games.filter((g) => g.status === "Want to Play"),
-    [games],
-  );
+  const wantToPlay = useMemo<HomeShelfItem[]>(() => {
+    const items: HomeShelfItem[] = [];
+    for (const game of games) {
+      if (game.status === "Want to Play") {
+        items.push({ key: game.id, game, activeDlc: null });
+      } else {
+        const queuedDlc = (game.dlcs ?? []).find((d) => d.status === "Want to Play");
+        if (queuedDlc) {
+          items.push({ key: `${game.id}:dlc:${queuedDlc.id}`, game, activeDlc: queuedDlc });
+        }
+      }
+    }
+    return items;
+  }, [games]);
 
   const availableGenres = useMemo(() => {
     const set = new Set<string>();
-    for (const game of wantToPlay) {
-      for (const genre of game.genres) set.add(genre);
+    for (const item of wantToPlay) {
+      for (const genre of item.game.genres) set.add(genre);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [wantToPlay]);
 
   const filteredWantToPlay = useMemo(() => {
-    return wantToPlay.filter((game) => {
+    return wantToPlay.filter(({ game }) => {
       if (filterPlatform !== "All" && game.platform !== filterPlatform) return false;
       if (filterSource !== "All" && game.source !== filterSource) return false;
       if (filterGenre !== "All" && !game.genres.includes(filterGenre)) return false;
@@ -140,6 +177,27 @@ export function HomeView({
     () => pickDiverseSuggestions(filteredWantToPlay, shuffleSeed, 6),
     [filteredWantToPlay, shuffleSeed],
   );
+
+  function updateDlcStatusQuick(
+    game: GameEntry,
+    dlc: GameDlcEntry,
+    nextStatus: GameStatus,
+    toastMsg: string,
+  ) {
+    const nextDlcs = (game.dlcs ?? []).map((item) =>
+      item.id === dlc.id
+        ? {
+            ...item,
+            status: nextStatus,
+            completionDate:
+              nextStatus === "Completed"
+                ? item.completionDate ?? getTodayLocalDate()
+                : item.completionDate,
+          }
+        : item,
+    );
+    return onQuickUpdate(game.id, { dlcs: nextDlcs }, toastMsg);
+  }
 
   function handleShuffle() {
     setIsShuffling(true);
@@ -156,15 +214,17 @@ export function HomeView({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          candidates: filteredWantToPlay.slice(0, 16).map((g) => ({
-            title: g.title,
-            platform: g.platform,
-            source: g.source,
-            genres: g.genres,
-            dueDate: g.dueDate,
-            notes: g.notes,
+          candidates: filteredWantToPlay.slice(0, 16).map(({ game, activeDlc }) => ({
+            title: activeDlc ? `${game.title} — DLC: ${activeDlc.title}` : game.title,
+            platform: game.platform,
+            source: game.source,
+            genres: game.genres,
+            dueDate: game.dueDate,
+            notes: game.notes,
           })),
-          currentlyPlaying: currentlyPlaying.map((g) => g.title),
+          currentlyPlaying: currentlyPlaying.map(({ game, activeDlc }) =>
+            activeDlc ? `${game.title} (DLC: ${activeDlc.title})` : game.title,
+          ),
           favorites: games
             .filter((g) => g.rating && g.rating >= 4)
             .slice(0, 5)
@@ -261,9 +321,9 @@ export function HomeView({
           <>
             {/* Mobile: Horizontal swipeable carousel */}
             <div className="-mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-2 md:hidden">
-              {currentlyPlaying.map((game) => (
+              {currentlyPlaying.map(({ key, game, activeDlc }) => (
                 <article
-                  key={game.id}
+                  key={key}
                   className="animate-card-in group flex w-[76vw] max-w-[285px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#131724] shadow-xl"
                 >
                   <button
@@ -278,8 +338,14 @@ export function HomeView({
                       className="h-full w-full"
                     />
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#131724] via-[#131724]/60 to-transparent" />
-                    <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                    <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap gap-1.5">
                       <DueDateBadge dueDate={game.dueDate} source={game.source} />
+                      {activeDlc && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-600/90 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-md backdrop-blur-xs">
+                          <Puzzle className="h-3 w-3" />
+                          DLC
+                        </span>
+                      )}
                     </div>
                   </button>
 
@@ -292,10 +358,16 @@ export function HomeView({
                       <h3 className="line-clamp-1 text-base font-bold text-white">
                         {game.title}
                       </h3>
+                      {activeDlc && (
+                        <p className="mt-0.5 line-clamp-1 text-xs font-medium text-fuchsia-300">
+                          DLC: {activeDlc.title} · Base {game.status}
+                        </p>
+                      )}
                     </button>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <PlatformBadge platform={game.platform} />
                       <SourceBadge source={game.source} sourceNote={game.sourceNote} />
+                      {!activeDlc && <DlcSummaryBadge dlcs={game.dlcs} />}
                     </div>
                     {game.notes && (
                       <p className="mt-2 line-clamp-2 text-xs text-slate-400">{game.notes}</p>
@@ -305,25 +377,39 @@ export function HomeView({
                       <button
                         type="button"
                         onClick={() =>
-                          void onQuickUpdate(
-                            game.id,
-                            { status: "Completed", completionDate: getTodayLocalDate() },
-                            `Marked "${game.title}" as Completed`,
-                          )
+                          activeDlc
+                            ? void updateDlcStatusQuick(
+                                game,
+                                activeDlc,
+                                "Completed",
+                                `Completed DLC "${activeDlc.title}"`,
+                              )
+                            : void onQuickUpdate(
+                                game.id,
+                                { status: "Completed", completionDate: getTodayLocalDate() },
+                                `Marked "${game.title}" as Completed`,
+                              )
                         }
                         className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30 transition active:scale-95"
                       >
                         <CheckCircle2 className="h-4 w-4" />
-                        Complete
+                        {activeDlc ? "Finish DLC" : "Complete"}
                       </button>
                       <button
                         type="button"
                         onClick={() =>
-                          void onQuickUpdate(
-                            game.id,
-                            { status: "Did Not Finish" },
-                            `Moved "${game.title}" to Did Not Finish`,
-                          )
+                          activeDlc
+                            ? void updateDlcStatusQuick(
+                                game,
+                                activeDlc,
+                                "Did Not Finish",
+                                `Moved DLC "${activeDlc.title}" to Did Not Finish`,
+                              )
+                            : void onQuickUpdate(
+                                game.id,
+                                { status: "Did Not Finish" },
+                                `Moved "${game.title}" to Did Not Finish`,
+                              )
                         }
                         className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-xs font-semibold text-slate-300 ring-1 ring-white/10 transition active:scale-95"
                       >
@@ -338,9 +424,9 @@ export function HomeView({
 
             {/* Desktop: Multi-column card grid (3-5 across) with hover quick actions */}
             <div className="hidden gap-4 md:grid md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-              {currentlyPlaying.map((game) => (
+              {currentlyPlaying.map(({ key, game, activeDlc }) => (
                 <article
-                  key={game.id}
+                  key={key}
                   className="animate-card-in group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#131724] shadow-lg transition duration-200 hover:-translate-y-0.5 hover:border-violet-500/40 hover:shadow-violet-950/30"
                 >
                   <div className="relative aspect-[3/4] w-full overflow-hidden">
@@ -352,9 +438,15 @@ export function HomeView({
                     />
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#131724] via-[#131724]/50 to-transparent" />
 
-                    {/* Due Date Badge */}
+                    {/* Due Date & Active DLC Badges */}
                     <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap gap-1.5">
                       <DueDateBadge dueDate={game.dueDate} source={game.source} />
+                      {activeDlc && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-600/90 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-md backdrop-blur-xs">
+                          <Puzzle className="h-3 w-3" />
+                          Playing DLC
+                        </span>
+                      )}
                     </div>
 
                     {/* Hover/focus quick action overlay */}
@@ -362,26 +454,40 @@ export function HomeView({
                       <button
                         type="button"
                         onClick={() =>
-                          void onQuickUpdate(
-                            game.id,
-                            { status: "Completed", completionDate: getTodayLocalDate() },
-                            `Marked "${game.title}" as Completed`,
-                          )
+                          activeDlc
+                            ? void updateDlcStatusQuick(
+                                game,
+                                activeDlc,
+                                "Completed",
+                                `Completed DLC "${activeDlc.title}"`,
+                              )
+                            : void onQuickUpdate(
+                                game.id,
+                                { status: "Completed", completionDate: getTodayLocalDate() },
+                                `Marked "${game.title}" as Completed`,
+                              )
                         }
                         className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 shadow-md transition hover:bg-emerald-400 active:scale-[0.98]"
                       >
                         <CheckCircle2 className="h-4 w-4" />
-                        Mark Completed
+                        {activeDlc ? "Complete DLC" : "Mark Completed"}
                       </button>
                       <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
-                            void onQuickUpdate(
-                              game.id,
-                              { status: "Did Not Finish" },
-                              `Moved "${game.title}" to Did Not Finish`,
-                            )
+                            activeDlc
+                              ? void updateDlcStatusQuick(
+                                  game,
+                                  activeDlc,
+                                  "Did Not Finish",
+                                  `Moved DLC "${activeDlc.title}" to Did Not Finish`,
+                                )
+                              : void onQuickUpdate(
+                                  game.id,
+                                  { status: "Did Not Finish" },
+                                  `Moved "${game.title}" to Did Not Finish`,
+                                )
                           }
                           className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-200 ring-1 ring-rose-500/40 backdrop-blur-xs transition hover:bg-rose-500/30"
                         >
@@ -408,9 +514,15 @@ export function HomeView({
                     <h3 className="line-clamp-1 text-sm font-bold text-white transition group-hover:text-violet-300">
                       {game.title}
                     </h3>
+                    {activeDlc && (
+                      <p className="mt-0.5 line-clamp-1 text-xs font-medium text-fuchsia-300">
+                        DLC: {activeDlc.title} · Base {game.status}
+                      </p>
+                    )}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <PlatformBadge platform={game.platform} />
                       <SourceBadge source={game.source} sourceNote={game.sourceNote} />
+                      {!activeDlc && <DlcSummaryBadge dlcs={game.dlcs} />}
                     </div>
                     {game.rating && (
                       <div className="mt-2">
@@ -605,9 +717,9 @@ export function HomeView({
           </div>
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {suggestions.map((game) => (
+            {suggestions.map(({ key, game, activeDlc }) => (
               <article
-                key={game.id}
+                key={key}
                 className="animate-card-in group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#131724] shadow-md transition duration-200 hover:-translate-y-0.5 hover:border-violet-500/40"
               >
                 <button
@@ -623,6 +735,12 @@ export function HomeView({
                   />
                   <div className="absolute top-2 left-2 right-2 flex flex-wrap gap-1">
                     <DueDateBadge dueDate={game.dueDate} source={game.source} compact />
+                    {activeDlc && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-600/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+                        <Puzzle className="h-2.5 w-2.5" />
+                        DLC
+                      </span>
+                    )}
                   </div>
                 </button>
 
@@ -635,27 +753,41 @@ export function HomeView({
                     <h3 className="line-clamp-1 text-xs font-bold text-white sm:text-sm">
                       {game.title}
                     </h3>
+                    {activeDlc && (
+                      <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-fuchsia-300">
+                        DLC: {activeDlc.title}
+                      </p>
+                    )}
                   </button>
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     <PlatformBadge platform={game.platform} />
                   </div>
                   <p className="mt-1 truncate text-[11px] text-slate-400">
-                    {game.genres.slice(0, 2).join(" · ") || game.source}
+                    {activeDlc
+                      ? `Base: ${game.status}`
+                      : game.genres.slice(0, 2).join(" · ") || game.source}
                   </p>
 
                   <button
                     type="button"
                     onClick={() =>
-                      void onQuickUpdate(
-                        game.id,
-                        { status: "Currently Playing" },
-                        `Started playing "${game.title}"`,
-                      )
+                      activeDlc
+                        ? void updateDlcStatusQuick(
+                            game,
+                            activeDlc,
+                            "Currently Playing",
+                            `Started DLC "${activeDlc.title}"`,
+                          )
+                        : void onQuickUpdate(
+                            game.id,
+                            { status: "Currently Playing" },
+                            `Started playing "${game.title}"`,
+                          )
                     }
                     className="mt-auto inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-violet-600/90 px-2.5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 active:scale-[0.98] mt-3"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
-                    Start
+                    {activeDlc ? "Start DLC" : "Start"}
                   </button>
                 </div>
               </article>
