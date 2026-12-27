@@ -8,7 +8,60 @@ type RawgResult = {
   released?: string | null;
   background_image?: string | null;
   genres?: Array<{ name?: string }>;
+  platforms?: Array<{ platform?: { name?: string } }>;
 };
+
+const RAWG_PLATFORM_NORMALIZE: Record<string, string> = {
+  pc: "PC",
+  macos: "PC",
+  linux: "PC",
+  "playstation 5": "PlayStation 5",
+  "playstation 4": "PlayStation 4",
+  "playstation 3": "PlayStation 3",
+  "playstation 2": "PlayStation 2",
+  playstation: "PlayStation 1",
+  psp: "PSP",
+  "ps vita": "PSP",
+  "xbox series s/x": "Xbox Series X|S",
+  "xbox one": "Xbox One",
+  "xbox 360": "Xbox 360",
+  xbox: "Xbox",
+  "nintendo switch": "Nintendo Switch",
+  "nintendo switch 2": "Nintendo Switch 2",
+  "nintendo 3ds": "Nintendo 3DS",
+  "nintendo ds": "Nintendo DS",
+  "game boy advance": "Game Boy Advance",
+  "game boy color": "Game Boy Color",
+  "game boy": "Game Boy",
+  gamecube: "GameCube",
+  "nintendo 64": "Nintendo 64",
+  wii: "Wii",
+  "wii u": "Wii U",
+  snes: "SNES",
+  nes: "NES",
+  genesis: "Sega Genesis",
+  dreamcast: "Dreamcast",
+  ios: "Mobile",
+  android: "Mobile",
+};
+
+function mapRawgPlatforms(
+  rawPlatforms?: Array<{ platform?: { name?: string } }>,
+): string[] | undefined {
+  if (!Array.isArray(rawPlatforms) || rawPlatforms.length === 0) return undefined;
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const entry of rawPlatforms) {
+    const rawName = entry.platform?.name?.trim();
+    if (!rawName) continue;
+    const normalized = RAWG_PLATFORM_NORMALIZE[rawName.toLowerCase()];
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized);
+      result.push(normalized);
+    }
+  }
+  return result.length > 0 ? result : undefined;
+}
 
 type SteamStoreItem = {
   type?: string;
@@ -60,6 +113,7 @@ async function searchRawgCatalog(query: string): Promise<CatalogGame[]> {
               ? item.background_image
               : null,
           genres: genres.length > 0 ? genres : ["Adventure"],
+          platforms: mapRawgPlatforms(item.platforms),
         };
       });
   } catch {
@@ -101,6 +155,7 @@ async function searchSteamCatalog(query: string): Promise<CatalogGame[]> {
         year: 0,
         coverUrl: `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${item.id}/library_600x900.jpg`,
         genres: ["Action", "Adventure"],
+        platforms: ["PC"],
       }));
   } catch {
     return [];

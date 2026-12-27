@@ -989,7 +989,10 @@ export function HomeView({
                       <div className="mt-1.5 flex flex-wrap items-center gap-1">
                         <PlatformBadge platform={recommendedPlatform} />
                         {extraPlatformCount > 0 && (
-                          <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                          <span
+                            title={matchingPlatforms.slice(1).join(", ")}
+                            className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-slate-300"
+                          >
                             +{extraPlatformCount}
                           </span>
                         )}

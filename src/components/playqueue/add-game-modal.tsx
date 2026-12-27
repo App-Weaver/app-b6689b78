@@ -2,7 +2,14 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, CalendarClock, Plus, Search, Sparkles, Tag, X } from "lucide-react";
-import { ALL_GENRE_TAGS, CATALOG_COUNT, searchLocalCatalog } from "@/lib/game-catalog";
+import {
+  ALL_GENRE_TAGS,
+  CATALOG_COUNT,
+  getCatalogGameNativePlatforms,
+  getSelectablePlatformsForCatalogGame,
+  searchLocalCatalog,
+} from "@/lib/game-catalog";
+import { getPlatformShortLabel } from "@/lib/platforms";
 import {
   GAME_SOURCES,
   GAME_STATUSES,
@@ -83,19 +90,18 @@ function AddGameModalContent({
   const [selected, setSelected] = useState<CatalogGame | null>(initialGame);
   const [editingGenres, setEditingGenres] = useState(false);
 
+  const selectablePlatforms = getSelectablePlatformsForCatalogGame(selected, activePlatforms);
+
   // Form fields
   const [selectedGenres, setSelectedGenres] = useState<string[]>(
     () => initialGame?.genres ?? [],
   );
   const [platform, setPlatform] = useState<string>(() => {
-    if (initialPlatform && activePlatforms.includes(initialPlatform)) {
+    const allowed = getSelectablePlatformsForCatalogGame(initialGame, activePlatforms);
+    if (initialPlatform && allowed.includes(initialPlatform)) {
       return initialPlatform;
     }
-    if (initialGame?.platforms && initialGame.platforms.length > 0) {
-      const matched = initialGame.platforms.find((p) => activePlatforms.includes(p));
-      if (matched) return matched;
-    }
-    return activePlatforms[0] ?? "PC";
+    return allowed[0] ?? activePlatforms[0] ?? "PC";
   });
   const [source, setSource] = useState<GameSource>("Home / Owned");
   const [sourceNote, setSourceNote] = useState("");
@@ -164,9 +170,9 @@ function AddGameModalContent({
     setSelectedGenres(game.genres);
     setDlcs([]);
     setEditingGenres(game.slug.startsWith("steam-"));
-    if (game.platforms && game.platforms.length > 0) {
-      const matched = game.platforms.find((p) => activePlatforms.includes(p));
-      if (matched) setPlatform(matched);
+    const allowed = getSelectablePlatformsForCatalogGame(game, activePlatforms);
+    if (allowed.length > 0) {
+      setPlatform(allowed[0]);
     }
     setError(null);
   }
@@ -396,15 +402,32 @@ function AddGameModalContent({
                               )}
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1">
-                              {game.platforms?.slice(0, 2).map((plat) => (
-                                <span
-                                  key={plat}
-                                  className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[10px] font-medium text-violet-200 ring-1 ring-violet-500/25"
-                                >
-                                  {plat}
-                                </span>
-                              ))}
-                              {game.genres.slice(0, 3).map((genre) => (
+                              {(() => {
+                                const nativePlats = getCatalogGameNativePlatforms(game);
+                                const shown = nativePlats.slice(0, 3);
+                                const extra = nativePlats.length - shown.length;
+                                return (
+                                  <>
+                                    {shown.map((plat) => (
+                                      <span
+                                        key={plat}
+                                        className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[10px] font-medium text-violet-200 ring-1 ring-violet-500/25"
+                                      >
+                                        {getPlatformShortLabel(plat)}
+                                      </span>
+                                    ))}
+                                    {extra > 0 && (
+                                      <span
+                                        title={nativePlats.slice(3).join(", ")}
+                                        className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-medium text-violet-300"
+                                      >
+                                        +{extra}
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                              })()}
+                              {game.genres.slice(0, 2).map((genre) => (
                                 <span
                                   key={genre}
                                   className="rounded-md bg-white/[0.07] px-2 py-0.5 text-[11px] text-slate-300"
@@ -510,11 +533,21 @@ function AddGameModalContent({
 
             {/* Platform */}
             <div className="mt-5">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Platform
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Platform
+                </label>
+                {selected &&
+                  !selected.slug.startsWith("custom-") &&
+                  selected.platforms &&
+                  selected.platforms.length > 0 && (
+                    <span className="text-[11px] text-slate-500">
+                      Available platforms for this title
+                    </span>
+                  )}
+              </div>
               <div className="mt-2 flex flex-wrap gap-2">
-                {activePlatforms.map((p) => {
+                {selectablePlatforms.map((p) => {
                   const active = platform === p;
                   return (
                     <button

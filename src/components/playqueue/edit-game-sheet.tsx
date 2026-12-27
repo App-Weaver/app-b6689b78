@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CalendarClock, Trash2, X } from "lucide-react";
+import { findCatalogGame, getSelectablePlatformsForCatalogGame } from "@/lib/game-catalog";
 import {
   GAME_SOURCES,
   GAME_STATUSES,
@@ -64,9 +65,11 @@ function EditGameSheetContent({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const selectablePlatforms = activePlatforms.includes(game.platform)
-    ? activePlatforms
-    : [game.platform, ...activePlatforms];
+  const catalogMatch = findCatalogGame(game.title, game.catalogSlug);
+  const gamePlatforms = getSelectablePlatformsForCatalogGame(catalogMatch, activePlatforms);
+  const selectablePlatforms = gamePlatforms.includes(game.platform)
+    ? gamePlatforms
+    : [game.platform, ...gamePlatforms];
 
   function handleStatusChange(next: GameStatus) {
     setStatus(next);
@@ -186,9 +189,16 @@ function EditGameSheetContent({
 
           {/* Platform */}
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Platform
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Platform
+              </label>
+              {catalogMatch && (
+                <span className="text-[11px] text-slate-500">
+                  Available platforms for this title
+                </span>
+              )}
+            </div>
             <div className="mt-2 flex flex-wrap gap-2">
               {selectablePlatforms.map((p) => {
                 const active = platform === p;
