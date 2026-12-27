@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
+  Check,
   CheckCircle2,
   Compass,
   Library,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
+import { getPlatformAccent, getPlatformShortLabel } from "@/lib/platforms";
 import {
   getDiscoveryCatalogPool,
   type DiscoverySuggestion,
@@ -137,7 +139,7 @@ export function HomeView({
 }: HomeViewProps) {
   const [shuffleSeed, setShuffleSeed] = useState(1);
   const [isShuffling, setIsShuffling] = useState(false);
-  const [filterPlatform, setFilterPlatform] = useState<string>("All");
+  const [excludedPlatforms, setExcludedPlatforms] = useState<string[]>([]);
   const [filterGenre, setFilterGenre] = useState<string>("All");
   const [addingSlug, setAddingSlug] = useState<string | null>(null);
 
@@ -146,10 +148,22 @@ export function HomeView({
   const [aiText, setAiText] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const effectiveFilterPlatform =
-    filterPlatform !== "All" && activePlatforms.includes(filterPlatform)
-      ? filterPlatform
-      : "All";
+  const selectedSuggestionPlatforms = useMemo(
+    () => activePlatforms.filter((p) => !excludedPlatforms.includes(p)),
+    [activePlatforms, excludedPlatforms],
+  );
+
+  const allPlatformsSelected =
+    activePlatforms.length > 0 &&
+    selectedSuggestionPlatforms.length === activePlatforms.length;
+
+  function toggleSuggestionPlatform(platform: string) {
+    setExcludedPlatforms((prev) =>
+      prev.includes(platform)
+        ? prev.filter((p) => p !== platform)
+        : [...prev, platform],
+    );
+  }
 
   const currentlyPlaying = useMemo<HomeShelfItem[]>(() => {
     const items: HomeShelfItem[] = [];
@@ -174,11 +188,11 @@ export function HomeView({
     () =>
       getDiscoveryCatalogPool({
         libraryGames: games,
-        activePlatforms,
-        filterPlatform: effectiveFilterPlatform,
+        activePlatforms: selectedSuggestionPlatforms,
+        filterPlatform: "All",
         filterGenre: "All",
       }),
-    [games, activePlatforms, effectiveFilterPlatform],
+    [games, selectedSuggestionPlatforms],
   );
 
   const availableGenres = useMemo(() => {
@@ -260,7 +274,7 @@ export function HomeView({
             year: game.year,
             genres: game.genres,
           })),
-          activePlatforms,
+          activePlatforms: selectedSuggestionPlatforms,
           currentlyPlaying: currentlyPlaying.map(({ game, activeDlc }) =>
             activeDlc ? `${game.title} (DLC: ${activeDlc.title})` : game.title,
           ),
@@ -270,11 +284,13 @@ export function HomeView({
             .map((g) => g.title),
           mood:
             [
-              effectiveFilterPlatform !== "All" ? effectiveFilterPlatform : null,
+              !allPlatformsSelected && selectedSuggestionPlatforms.length > 0
+                ? selectedSuggestionPlatforms.join(", ")
+                : null,
               filterGenre !== "All" ? filterGenre : null,
             ]
               .filter(Boolean)
-              .join(", ") || undefined,
+              .join(" · ") || undefined,
         }),
       });
       const data = (await res.json()) as { ok?: boolean; output?: string; message?: string };
@@ -654,22 +670,80 @@ export function HomeView({
           </div>
         )}
 
-        {/* Quick Filters: Platform & Genre */}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter suggestions by platform"
-            value={effectiveFilterPlatform}
-            onChange={(e) => setFilterPlatform(e.target.value)}
-            className="min-h-[40px] rounded-xl border border-white/10 bg-[#131724] px-3 py-1.5 text-xs font-medium text-slate-200 focus:border-violet-500 focus:outline-none"
-          >
-            <option value="All">All My Platforms ({activePlatforms.length})</option>
-            {activePlatforms.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+        {/* Multi-select Platform Checkboxes for Recommendations */}
+        {activePlatforms.length > 0 && (
+          <fieldset className="mt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <legend className="text-xs font-medium text-slate-400">
+                Recommend for platforms ({selectedSuggestionPlatforms.length} of{" "}
+                {activePlatforms.length} selected)
+              </legend>
+              <div className="flex items-center gap-2">
+                {!allPlatformsSelected && (
+                  <button
+                    type="button"
+                    onClick={() => setExcludedPlatforms([])}
+                    className="text-xs font-medium text-violet-300 transition hover:text-violet-200"
+                  >
+                    Select all
+                  </button>
+                )}
+                {selectedSuggestionPlatforms.length > 0 && activePlatforms.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setExcludedPlatforms([...activePlatforms])}
+                    className="text-xs font-medium text-slate-400 transition hover:text-slate-200"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {activePlatforms.map((platform) => {
+                const checked = !excludedPlatforms.includes(platform);
+                const accent = getPlatformAccent(platform);
+                return (
+                  <label
+                    key={platform}
+                    className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition select-none active:scale-[0.98] ${
+                      checked
+                        ? "border-violet-500/45 bg-violet-500/15 text-white shadow-xs"
+                        : "border-white/10 bg-[#131724] text-slate-400 hover:border-white/20 hover:text-slate-200"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleSuggestionPlatform(platform)}
+                      className="sr-only"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                        checked
+                          ? "border-violet-400 bg-violet-500 text-white"
+                          : "border-white/25 bg-white/[0.03]"
+                      }`}
+                    >
+                      {checked && <Check className="h-3 w-3 stroke-[3]" />}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: accent, opacity: checked ? 1 : 0.45 }}
+                    />
+                    <span className="sm:hidden">{getPlatformShortLabel(platform)}</span>
+                    <span className="hidden sm:inline">{platform}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
 
+        {/* Genre Filter & Reset */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <select
             aria-label="Filter suggestions by genre"
             value={filterGenre}
@@ -684,11 +758,11 @@ export function HomeView({
             ))}
           </select>
 
-          {(effectiveFilterPlatform !== "All" || filterGenre !== "All") && (
+          {(!allPlatformsSelected || filterGenre !== "All") && (
             <button
               type="button"
               onClick={() => {
-                setFilterPlatform("All");
+                setExcludedPlatforms([]);
                 setFilterGenre("All");
               }}
               className="min-h-[40px] rounded-xl px-2.5 text-xs font-medium text-violet-300 hover:bg-violet-500/10"
@@ -735,8 +809,19 @@ export function HomeView({
             <p className="text-sm text-slate-300">
               {activePlatforms.length === 0
                 ? "Enable at least one platform in the Platforms tab to get tailored game suggestions."
-                : "No undiscovered catalog games match those platform and genre filters."}
+                : selectedSuggestionPlatforms.length === 0
+                  ? "Check at least one platform above to see game recommendations."
+                  : "No undiscovered catalog games match those platform and genre filters."}
             </p>
+            {activePlatforms.length > 0 && selectedSuggestionPlatforms.length === 0 && (
+              <button
+                type="button"
+                onClick={() => setExcludedPlatforms([])}
+                className="mt-3 inline-flex min-h-[40px] items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 active:scale-[0.98]"
+              >
+                Select all platforms
+              </button>
+            )}
           </div>
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
