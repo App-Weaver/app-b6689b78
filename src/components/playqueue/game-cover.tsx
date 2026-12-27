@@ -63,6 +63,7 @@ export function GameCover({
             alt={title}
             loading="lazy"
             decoding="async"
+            referrerPolicy="no-referrer"
             onLoad={() => setLoaded(true)}
             onError={() => setFailed(true)}
             className={`h-full w-full object-cover transition-opacity duration-300 ${
